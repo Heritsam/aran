@@ -1,10 +1,12 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { scoreDemoSubmissionRows } from "./app/evals/demo-scorer.js";
-import { strictJsonParse, validateCsvTraceRows } from "./app/evals/trace.js";
-import { parseSubmissionCsv } from "./competition/submission.js";
+import { validateCsvTraceRows } from "./app/evals/trace.js";
 import { GiuliaWorkspaceClient } from "./competition/workspace.js";
 import { loadGiuliaConfig } from "./config/env.js";
+import { parseCsvRows } from "./utils/csv.js";
+import { errorMessage, isPlainObject } from "./utils/guards.js";
+import { strictJsonParse } from "./utils/json.js";
 
 function printHelp(): void {
   console.log(
@@ -56,7 +58,7 @@ async function runQuota(): Promise<number> {
 }
 
 function runValidate(csvPath: string, demo: boolean): number {
-  const rows = parseSubmissionCsv(readFileSync(resolve(csvPath), "utf8"));
+  const rows = parseCsvRows(readFileSync(resolve(csvPath), "utf8"));
   const reports = validateCsvTraceRows(rows, { demo });
   console.log(JSON.stringify(reports, null, 2));
   const allValid = Object.values(reports).every((report) => report.status === "valid");
@@ -64,7 +66,7 @@ function runValidate(csvPath: string, demo: boolean): number {
 }
 
 function runScoreDemo(csvPath: string): number {
-  const rows = parseSubmissionCsv(readFileSync(resolve(csvPath), "utf8"));
+  const rows = parseCsvRows(readFileSync(resolve(csvPath), "utf8"));
   const report = scoreDemoSubmissionRows(rows);
   for (const field of report.fields) {
     const errText = field.absError === null ? "missing" : field.absError.toFixed(4);
@@ -77,7 +79,7 @@ function runScoreDemo(csvPath: string): number {
 }
 
 function runTraceInspect(csvPath: string, code: string): number {
-  const rows = parseSubmissionCsv(readFileSync(resolve(csvPath), "utf8"));
+  const rows = parseCsvRows(readFileSync(resolve(csvPath), "utf8"));
   const status = rows[`${code}_status`];
   const traceRaw = rows[`${code}_trace`];
   if (status === undefined || traceRaw === undefined) {
@@ -94,35 +96,30 @@ function runTraceInspect(csvPath: string, code: string): number {
   }
 
   const parsed = strictJsonParse(traceRaw);
-  if (typeof parsed !== "object" || parsed === null || !("conversation" in parsed)) {
+  if (!isPlainObject(parsed) || !("conversation" in parsed)) {
     console.log("Trace:   empty or invalid");
     return 1;
   }
-  const conversation: readonly unknown[] = Array.isArray(parsed.conversation)
-    ? parsed.conversation
+  const conversation: readonly unknown[] = Array.isArray(parsed["conversation"])
+    ? parsed["conversation"]
     : [];
   console.log(`Messages: ${conversation.length}`);
   for (const [index, message] of conversation.entries()) {
-    if (typeof message !== "object" || message === null) {
+    if (!isPlainObject(message)) {
       continue;
     }
-    const role = "role" in message ? String(message.role) : "unknown";
-    if (role === "assistant" && "tool_calls" in message && Array.isArray(message.tool_calls)) {
-      const names = message.tool_calls
+    const role = "role" in message ? String(message["role"]) : "unknown";
+    if (role === "assistant" && "tool_calls" in message && Array.isArray(message["tool_calls"])) {
+      const names = message["tool_calls"]
         .map((call: unknown) =>
-          typeof call === "object" &&
-          call !== null &&
-          "function" in call &&
-          typeof call.function === "object" &&
-          call.function !== null &&
-          "name" in call.function
-            ? String(call.function.name)
+          isPlainObject(call) && isPlainObject(call["function"]) && "name" in call["function"]
+            ? String(call["function"]["name"])
             : "?",
         )
         .join(", ");
       console.log(`  [${index}] assistant -> tools: ${names}`);
     } else if (role === "tool") {
-      const id = "tool_call_id" in message ? String(message.tool_call_id) : "?";
+      const id = "tool_call_id" in message ? String(message["tool_call_id"]) : "?";
       console.log(`  [${index}] tool (${id}): ${previewContent(message)}`);
     } else {
       console.log(`  [${index}] ${role}: ${previewContent(message)}`);
@@ -165,7 +162,7 @@ if (import.meta.main) {
     }
     throw new Error(`Unknown inspect command "${command}". Pass --help for usage.`);
   } catch (error) {
-    console.error(error instanceof Error ? error.message : String(error));
+    console.error(errorMessage(error));
     process.exit(1);
   }
 }

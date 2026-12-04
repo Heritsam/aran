@@ -1,14 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { DEMO_REFERENCE_ANSWER } from "../src/app/evals/demo-scorer.js";
 import { expectedRowIds, loadProblems } from "../src/competition/problems.js";
-import {
-  buildSubmissionRows,
-  parseSubmissionCsv,
-  saveRunArtifacts,
-} from "../src/competition/submission.js";
+import { buildSubmissionRows, saveRunArtifacts } from "../src/competition/submission.js";
+import { parseCsvRows } from "../src/utils/csv.js";
 import { DEFAULT_MODEL_ID } from "../src/config/env.js";
 
 const PURE_MODULES = [
@@ -50,6 +47,27 @@ describe("executable architecture contracts", () => {
     }
   });
 
+  test("src/utils modules stay domain-agnostic with no app, competition, config, or AI SDK imports", () => {
+    const utilsDir = resolve("src/utils");
+    const forbidden = [
+      /from\s+["'](?:\.\.\/)+(?:app|competition|config)\//,
+      /from\s+["']ai["']/,
+      /from\s+["']@ai-sdk\//,
+      /from\s+["']@openrouter\//,
+      /from\s+["']zod["']/,
+    ];
+
+    for (const fileName of readdirSync(utilsDir)) {
+      if (!fileName.endsWith(".ts")) {
+        continue;
+      }
+      const source = readFileSync(join(utilsDir, fileName), "utf8");
+      for (const pattern of forbidden) {
+        expect(pattern.test(source)).toBe(false);
+      }
+    }
+  });
+
   test.skipIf(!HAS_UPSTREAM_DATA)(
     "upstream competition dataset and sample_submission.csv match exact row order",
     () => {
@@ -59,7 +77,7 @@ describe("executable architecture contracts", () => {
       const demoProblems = loadProblems(UPSTREAM_DEMO, { demo: true });
       expect(demoProblems).toHaveLength(1);
 
-      const sampleRows = parseSubmissionCsv(readFileSync(UPSTREAM_SAMPLE_CSV, "utf8"));
+      const sampleRows = parseCsvRows(readFileSync(UPSTREAM_SAMPLE_CSV, "utf8"));
       const expectedIds = expectedRowIds(challengeProblems);
       expect(Object.keys(sampleRows)).toEqual([...expectedIds]);
       expect(expectedIds).toHaveLength(144);

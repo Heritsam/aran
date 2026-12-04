@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { z } from "zod";
+import { optionalNonEmpty } from "../utils/guards.js";
 
 export const DEFAULT_GIULIA_BASE_URL = "https://platform.giuliaapi.com";
 export const DEFAULT_MODEL_BASE_URL = "https://openrouter.ai/api/v1";
@@ -63,14 +64,6 @@ function mergeEnv(
   cwd?: string,
 ): Record<string, string | undefined> {
   return { ...loadDotEnv(cwd), ...env };
-}
-
-function optionalNonEmpty(value: string | undefined): string | undefined {
-  if (value === undefined) {
-    return undefined;
-  }
-  const trimmed = value.trim();
-  return trimmed.length > 0 ? trimmed : undefined;
 }
 
 export function loadRuntimeConfig(

@@ -12,7 +12,6 @@ import {
 } from "./competition/problems.js";
 import type { Problem } from "./competition/problems.js";
 import {
-  atomicWriteFile,
   buildSubmissionRows,
   evaluateSavedTask,
   readRunCsv,
@@ -22,6 +21,9 @@ import type { ProblemExecutionOutcome } from "./competition/submission.js";
 import { GiuliaWorkspaceClient } from "./competition/workspace.js";
 import { loadRuntimeConfig } from "./config/env.js";
 import type { RuntimeConfig } from "./config/env.js";
+import { combineAbortSignals } from "./utils/async.js";
+import { atomicWriteFile } from "./utils/fs.js";
+import { errorMessage } from "./utils/guards.js";
 
 const DEFAULT_DEMO_PROBLEMS = "data/upstream/demo_problem.json";
 const DEFAULT_CHALLENGE_PROBLEMS = "data/upstream/problems.json";
@@ -318,19 +320,20 @@ export async function executeRun(
     saveRunArtifacts({ outputCsvPath, conversationsPath, problems: allProblems, rows });
   }
 
-  const abortController = new AbortController();
-  const onExternalAbort = (): void => abortController.abort(externalSignal?.reason);
-  if (externalSignal) {
-    if (externalSignal.aborted) {
-      abortController.abort(externalSignal.reason);
-    } else {
-      externalSignal.addEventListener("abort", onExternalAbort, { once: true });
-    }
+  const { signal: runSignal, cleanup: cleanupSignal } = combineAbortSignals(
+    externalSignal ? { external: externalSignal } : {},
+  );
+  const runSignalController = new AbortController();
+  const onRunSignalAbort = (): void => runSignalController.abort(runSignal.reason);
+  if (runSignal.aborted) {
+    runSignalController.abort(runSignal.reason);
+  } else {
+    runSignal.addEventListener("abort", onRunSignalAbort, { once: true });
   }
 
   const onSigInt = (): void => {
     console.error("\nInterrupt received. Stopping active task and saving partial trace...");
-    abortController.abort(new Error("SIGINT"));
+    runSignalController.abort(new Error("SIGINT"));
   };
   process.on("SIGINT", onSigInt);
 
@@ -341,7 +344,7 @@ export async function executeRun(
 
   try {
     for (const problem of selectedProblems) {
-      if (abortController.signal.aborted) {
+      if (runSignalController.signal.aborted) {
         break;
       }
 
@@ -387,7 +390,7 @@ export async function executeRun(
               workspaceId,
             },
           },
-          abortController.signal,
+          runSignalController.signal,
         );
 
         metricsSummary = `sims=${result.metrics.simulationsUsed}/${result.metrics.simulationLimit} tools=${result.metrics.toolCalls} tokens=${result.metrics.inputTokens + result.metrics.outputTokens}`;
@@ -446,10 +449,11 @@ export async function executeRun(
     }
   } finally {
     process.off("SIGINT", onSigInt);
-    externalSignal?.removeEventListener("abort", onExternalAbort);
+    runSignal.removeEventListener("abort", onRunSignalAbort);
+    cleanupSignal();
   }
 
-  const interrupted = abortController.signal.aborted;
+  const interrupted = runSignalController.signal.aborted;
 
   if (metadata.demo) {
     const score = scoreDemoSubmissionRows(rows);
@@ -483,7 +487,7 @@ if (import.meta.main) {
     const summary = await executeRun(parsed);
     process.exit(summary.failed === 0 && !summary.interrupted ? 0 : 1);
   } catch (error) {
-    console.error(error instanceof Error ? error.message : String(error));
+    console.error(errorMessage(error));
     process.exit(1);
   }
 }

@@ -1,6 +1,9 @@
 import { createOpenRouter } from "@openrouter/ai-sdk-provider";
 import { generateText, stepCountIs } from "ai";
-import { redactSecrets } from "../evals/trace.js";
+import { combineAbortSignals } from "../../utils/async.js";
+import { errorMessage } from "../../utils/guards.js";
+import { safeJsonStringify } from "../../utils/json.js";
+import { redactString } from "../../utils/text.js";
 import type { AssistantTraceMessage, TraceMessage, TraceToolCall } from "../evals/trace.js";
 import { buildRanSystemPrompt } from "../prompts/ran.js";
 import { createBudgetState, getBudgetAvailability, toRunMetrics } from "../tools/budget.js";
@@ -16,21 +19,6 @@ function toNonEmptyToolCalls(
     return undefined;
   }
   return [first, ...calls.slice(1)];
-}
-
-function serializeValue(value: unknown): string {
-  if (typeof value === "string") {
-    return value;
-  }
-  try {
-    return JSON.stringify(value ?? null);
-  } catch {
-    return String(value);
-  }
-}
-
-function redactString(text: string, secrets: readonly (string | undefined)[]): string {
-  return String(redactSecrets(text, secrets));
 }
 
 function redactConversation(
@@ -79,44 +67,6 @@ function redactConversation(
   });
 }
 
-function combineSignals(
-  external: AbortSignal | undefined,
-  timeoutMs: number,
-): {
-  readonly signal: AbortSignal;
-  readonly isTimedOut: () => boolean;
-  readonly cleanup: () => void;
-} {
-  const controller = new AbortController();
-  let timedOut = false;
-
-  const onExternalAbort = (): void => {
-    controller.abort(external?.reason ?? new Error("Aborted"));
-  };
-
-  if (external) {
-    if (external.aborted) {
-      controller.abort(external.reason ?? new Error("Aborted"));
-    } else {
-      external.addEventListener("abort", onExternalAbort, { once: true });
-    }
-  }
-
-  const timer = setTimeout(() => {
-    timedOut = true;
-    controller.abort(new Error(`Task timed out after ${Math.round(timeoutMs / 1000)}s`));
-  }, timeoutMs);
-
-  return {
-    signal: controller.signal,
-    isTimedOut: () => timedOut,
-    cleanup: () => {
-      clearTimeout(timer);
-      external?.removeEventListener("abort", onExternalAbort);
-    },
-  };
-}
-
 export function createRanAgent(context: AgentContext): RanAgent {
   return {
     name: "ran",
@@ -128,10 +78,10 @@ export function createRanAgent(context: AgentContext): RanAgent {
         { role: "user", content: task.problem.question },
       ];
 
-      const { signal, isTimedOut, cleanup } = combineSignals(
-        externalSignal,
-        Math.max(1_000, task.timeoutSeconds * 1_000),
-      );
+      const { signal, isTimedOut, cleanup } = combineAbortSignals({
+        ...(externalSignal ? { external: externalSignal } : {}),
+        timeoutMs: Math.max(1_000, task.timeoutSeconds * 1_000),
+      });
 
       let mcp: GiuliaMcpSession | undefined;
       try {
@@ -183,7 +133,7 @@ export function createRanAgent(context: AgentContext): RanAgent {
               type: "function",
               function: {
                 name: call.toolName,
-                arguments: serializeValue(call.input ?? {}),
+                arguments: safeJsonStringify(call.input ?? {}, "string"),
               },
             }));
 
@@ -201,11 +151,13 @@ export function createRanAgent(context: AgentContext): RanAgent {
                 conversation.push({
                   role: "tool",
                   tool_call_id: part.toolCallId,
-                  content: serializeValue(part.output),
+                  content: safeJsonStringify(part.output, "string"),
                 });
               } else if (part.type === "tool-error") {
                 const message =
-                  part.error instanceof Error ? part.error.message : serializeValue(part.error);
+                  part.error instanceof Error
+                    ? part.error.message
+                    : safeJsonStringify(part.error, "string");
                 conversation.push({
                   role: "tool",
                   tool_call_id: part.toolCallId,
@@ -254,8 +206,7 @@ export function createRanAgent(context: AgentContext): RanAgent {
         }
 
         const status = isTimedOut() ? "timeout" : externalSignal?.aborted ? "killed" : "failed";
-        const rawMessage = error instanceof Error ? error.message : String(error);
-        const safeMessage = String(redactSecrets(rawMessage, secrets));
+        const safeMessage = redactString(errorMessage(error), secrets);
 
         return {
           status,

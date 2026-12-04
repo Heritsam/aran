@@ -1,19 +1,12 @@
-import { randomUUID } from "node:crypto";
-import {
-  mkdirSync,
-  openSync,
-  fsyncSync,
-  closeSync,
-  writeFileSync,
-  renameSync,
-  rmSync,
-  readFileSync,
-} from "node:fs";
-import { dirname, join, basename } from "node:path";
+import { readFileSync } from "node:fs";
+import { validateTrace } from "../app/evals/trace.js";
+import type { AgentRunStatus, TraceEnvelope, ValidationReport } from "../app/evals/trace.js";
+import { parseCsvRows, serializeCsvRows } from "../utils/csv.js";
+import { atomicWriteFile } from "../utils/fs.js";
+import { errorMessage, hasOwn, isPlainObject } from "../utils/guards.js";
+import { extractJsonObject, strictJsonParse } from "../utils/json.js";
 import { expectedRowIds, optionalFieldsForProblem } from "./problems.js";
 import type { Problem } from "./problems.js";
-import { strictJsonParse, validateTrace } from "../app/evals/trace.js";
-import type { AgentRunStatus, TraceEnvelope, ValidationReport } from "../app/evals/trace.js";
 
 export interface ProblemExecutionOutcome {
   readonly id: string;
@@ -36,10 +29,6 @@ export interface SubmissionDiagnostic {
   readonly error?: string;
 }
 
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 function formatScalarAnswer(value: unknown): string {
   if (typeof value === "string") {
     if (value.trim().length === 0) {
@@ -54,78 +43,6 @@ function formatScalarAnswer(value: unknown): string {
     return JSON.stringify(value);
   }
   throw new Error("Answer values must be scalar strings or finite numbers");
-}
-
-function scanBalancedJsonObjects(text: string): readonly string[] {
-  const slices: string[] = [];
-  for (let start = 0; start < text.length; start += 1) {
-    if (text[start] !== "{") {
-      continue;
-    }
-    let depth = 0;
-    let inString = false;
-    let escaped = false;
-    for (let end = start; end < text.length; end += 1) {
-      const ch = text[end];
-      if (inString) {
-        if (escaped) {
-          escaped = false;
-        } else if (ch === "\\") {
-          escaped = true;
-        } else if (ch === '"') {
-          inString = false;
-        }
-        continue;
-      }
-      if (ch === '"') {
-        inString = true;
-      } else if (ch === "{") {
-        depth += 1;
-      } else if (ch === "}") {
-        depth -= 1;
-        if (depth === 0) {
-          slices.push(text.slice(start, end + 1));
-          break;
-        }
-      }
-    }
-  }
-  return slices;
-}
-
-export function extractAnswerObject(
-  text: string | null | undefined,
-): Record<string, unknown> | null {
-  if (typeof text !== "string" || text.trim().length === 0) {
-    return null;
-  }
-  const candidates: string[] = [text.trim()];
-  for (const match of text.matchAll(/```(?:json)?\s*([\s\S]*?)```/gi)) {
-    if (match[1]) {
-      candidates.push(match[1].trim());
-    }
-  }
-  for (const candidate of candidates) {
-    try {
-      const parsed = strictJsonParse(candidate);
-      if (isPlainObject(parsed)) {
-        return parsed;
-      }
-    } catch {
-      continue;
-    }
-  }
-  for (const candidate of scanBalancedJsonObjects(text)) {
-    try {
-      const parsed = strictJsonParse(candidate);
-      if (isPlainObject(parsed)) {
-        return parsed;
-      }
-    } catch {
-      continue;
-    }
-  }
-  return null;
 }
 
 export function buildSubmissionRows(
@@ -164,7 +81,7 @@ export function buildSubmissionRows(
     if (outcome && outcome.agentStatus !== "completed") {
       diagError = outcome.agentError ?? "The agent did not complete the task";
     } else if (outcome) {
-      const answer = extractAnswerObject(outcome.finalAnswer);
+      const answer = extractJsonObject(outcome.finalAnswer);
       if (answer === null) {
         if (outcome.finalAnswer !== null && outcome.finalAnswer.trim().length > 0) {
           diagStatus = "serialization_error";
@@ -172,7 +89,7 @@ export function buildSubmissionRows(
         }
       } else {
         try {
-          if (Object.prototype.hasOwnProperty.call(answer, "status")) {
+          if (hasOwn(answer, "status")) {
             const keys = Object.keys(answer);
             if (keys.length !== 1 || answer["status"] !== "NOT_SOLVABLE") {
               throw new Error('A status answer must be exactly {"status":"NOT_SOLVABLE"}');
@@ -210,7 +127,7 @@ export function buildSubmissionRows(
             values[key] = "";
           }
           diagStatus = "serialization_error";
-          diagError = error instanceof Error ? error.message : String(error);
+          diagError = errorMessage(error);
         }
       }
     }
@@ -236,110 +153,11 @@ export function buildSubmissionRows(
   return { rows, diagnostics };
 }
 
-function escapeCsvCell(value: string): string {
-  if (/[",\r\n]/.test(value)) {
-    return `"${value.replaceAll('"', '""')}"`;
-  }
-  return value;
-}
-
-export function serializeSubmissionCsv(
-  rows: Readonly<Record<string, string>>,
-  orderedIds?: readonly string[],
-): string {
-  const keys = orderedIds ?? Object.keys(rows);
-  const lines = ["ID,Value"];
-  for (const key of keys) {
-    const value = rows[key] ?? "";
-    lines.push(`${escapeCsvCell(key)},${escapeCsvCell(value)}`);
-  }
-  return `${lines.join("\n")}\n`;
-}
-
-export function parseSubmissionCsv(text: string): Record<string, string> {
-  const normalized = text.replace(/^\uFEFF/, "");
-  const records: string[][] = [];
-  let row: string[] = [];
-  let cell = "";
-  let inQuotes = false;
-
-  for (let i = 0; i < normalized.length; i += 1) {
-    const ch = normalized[i];
-    if (inQuotes) {
-      if (ch === '"') {
-        if (normalized[i + 1] === '"') {
-          cell += '"';
-          i += 1;
-        } else {
-          inQuotes = false;
-        }
-      } else {
-        cell += ch;
-      }
-      continue;
-    }
-    if (ch === '"') {
-      if (cell.length !== 0) {
-        throw new Error("Unexpected quote inside unquoted CSV field");
-      }
-      inQuotes = true;
-    } else if (ch === ",") {
-      row.push(cell);
-      cell = "";
-    } else if (ch === "\n" || ch === "\r") {
-      if (ch === "\r" && normalized[i + 1] === "\n") {
-        i += 1;
-      }
-      row.push(cell);
-      cell = "";
-      records.push(row);
-      row = [];
-    } else {
-      cell += ch;
-    }
-  }
-
-  if (inQuotes) {
-    throw new Error("Unterminated quoted CSV field");
-  }
-  if (cell.length > 0 || row.length > 0) {
-    row.push(cell);
-    records.push(row);
-  }
-
-  const header = records[0];
-  if (!header || header.length !== 2 || header[0] !== "ID" || header[1] !== "Value") {
-    throw new Error("Expected CSV columns ID,Value");
-  }
-
-  const result: Record<string, string> = {};
-  for (let idx = 1; idx < records.length; idx += 1) {
-    const record = records[idx];
-    if (!record || record.length !== 2) {
-      throw new Error(`Invalid CSV row at line ${idx + 1}`);
-    }
-    const id = record[0];
-    const value = record[1];
-    if (
-      id === undefined ||
-      value === undefined ||
-      Object.prototype.hasOwnProperty.call(result, id)
-    ) {
-      throw new Error(`Invalid or duplicate CSV row ID at line ${idx + 1}`);
-    }
-    result[id] = value;
-  }
-  return result;
-}
-
 export function readRunCsv(filePath: string, problems: readonly Problem[]): Record<string, string> {
-  const rows = parseSubmissionCsv(readFileSync(filePath, "utf8"));
+  const rows = parseCsvRows(readFileSync(filePath, "utf8"));
   const expected = expectedRowIds(problems);
   const actualKeys = Object.keys(rows);
-  if (
-    actualKeys.length !== expected.length ||
-    expected.some((key) => !Object.prototype.hasOwnProperty.call(rows, key))
-  ) {
+  if (actualKeys.length !== expected.length || expected.some((key) => !hasOwn(rows, key))) {
     throw new Error("CSV rows do not match the problem dataset");
   }
   const ordered: Record<string, string> = {};
@@ -393,27 +211,6 @@ export function evaluateSavedTask(
   };
 }
 
-export function atomicWriteFile(filePath: string, text: string): void {
-  mkdirSync(dirname(filePath), { recursive: true });
-  const tempPath = join(dirname(filePath), `${basename(filePath)}.${randomUUID()}.tmp`);
-  let renamed = false;
-  try {
-    const fd = openSync(tempPath, "w");
-    try {
-      writeFileSync(fd, text, "utf8");
-      fsyncSync(fd);
-    } finally {
-      closeSync(fd);
-    }
-    renameSync(tempPath, filePath);
-    renamed = true;
-  } finally {
-    if (!renamed) {
-      rmSync(tempPath, { force: true });
-    }
-  }
-}
-
 export function saveRunArtifacts(params: {
   readonly outputCsvPath: string;
   readonly conversationsPath: string;
@@ -421,7 +218,7 @@ export function saveRunArtifacts(params: {
   readonly rows: Readonly<Record<string, string>>;
 }): void {
   const orderedIds = expectedRowIds(params.problems);
-  atomicWriteFile(params.outputCsvPath, serializeSubmissionCsv(params.rows, orderedIds));
+  atomicWriteFile(params.outputCsvPath, serializeCsvRows(params.rows, orderedIds));
 
   const lines: string[] = [];
   for (const problem of params.problems) {

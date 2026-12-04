@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { redactString, stripTrailingSlashes } from "../utils/text.js";
 
 export const WorkspaceIdSchema = z.string().trim().min(1).brand<"WorkspaceId">();
 export type WorkspaceId = z.infer<typeof WorkspaceIdSchema>;
@@ -45,14 +46,6 @@ const CONTROL_TIMEOUT_MS = 30_000;
 const STATS_TIMEOUT_MS = 10_000;
 const CLEANUP_TIMEOUT_MS = 30_000;
 
-function stripTrailingSlashes(url: string): string {
-  return url.replace(/\/+$/, "");
-}
-
-function redactText(text: string, secret: string): string {
-  return secret.length > 0 ? text.split(secret).join("[redacted]") : text;
-}
-
 export class GiuliaWorkspaceClient {
   private readonly baseUrl: string;
   private readonly apiKey: string;
@@ -98,7 +91,7 @@ export class GiuliaWorkspaceClient {
       );
     }
     if (!response.ok) {
-      const detail = redactText(await response.text(), this.apiKey).slice(0, 1024);
+      const detail = redactString(await response.text(), [this.apiKey]).slice(0, 1024);
       throw new WorkspaceUnavailableError(
         `Giulia list workspaces failed (HTTP ${response.status}): ${detail}`,
       );
@@ -155,7 +148,7 @@ export class GiuliaWorkspaceClient {
       );
     }
     if (!response.ok) {
-      const detail = redactText(await response.text(), this.apiKey).slice(0, 1024);
+      const detail = redactString(await response.text(), [this.apiKey]).slice(0, 1024);
       if (response.status === 429 && detail.includes("Workspace quota exceeded")) {
         throw new WorkspaceUnavailableError(
           "Giulia workspace limit reached. Close your existing workspace, then rerun with --resume or --force.",

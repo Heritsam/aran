@@ -1,7 +1,8 @@
 import { mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { atomicWriteFile } from "./competition/submission.js";
 import { loadHfToken } from "./config/env.js";
+import { atomicWriteFile } from "./utils/fs.js";
+import { errorMessage } from "./utils/guards.js";
 
 const HF_DATASET_REPO = "netop/AI-Agents-for-RAN-Challenge";
 const UPSTREAM_FILES = [
@@ -47,7 +48,7 @@ if (import.meta.main) {
   try {
     await syncUpstreamDataset();
   } catch (error) {
-    console.error(error instanceof Error ? error.message : String(error));
+    console.error(errorMessage(error));
     process.exit(1);
   }
 }

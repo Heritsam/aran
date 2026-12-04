@@ -2,6 +2,13 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DEMO_REFERENCE_ANSWER, scoreDemoSubmissionRows } from "../src/app/evals/demo-scorer.js";
+import {
+  validateAgentResult,
+  validateConversation,
+  validateCsvTraceRows,
+  validateTrace,
+} from "../src/app/evals/trace.js";
 import {
   createBudgetState,
   getBudgetAvailability,
@@ -10,15 +17,6 @@ import {
   reserveSimulation,
   toRunMetrics,
 } from "../src/app/tools/budget.js";
-import {
-  redactSecrets,
-  strictJsonParse,
-  validateAgentResult,
-  validateConversation,
-  validateCsvTraceRows,
-  validateTrace,
-} from "../src/app/evals/trace.js";
-import { DEMO_REFERENCE_ANSWER, scoreDemoSubmissionRows } from "../src/app/evals/demo-scorer.js";
 import {
   expectedRowIds,
   optionalFieldsForProblem,
@@ -30,12 +28,12 @@ import type { Problem } from "../src/competition/problems.js";
 import {
   buildSubmissionRows,
   evaluateSavedTask,
-  extractAnswerObject,
-  parseSubmissionCsv,
   readRunCsv,
   saveRunArtifacts,
-  serializeSubmissionCsv,
 } from "../src/competition/submission.js";
+import { parseCsvRows, serializeCsvRows } from "../src/utils/csv.js";
+import { extractJsonObject, strictJsonParse } from "../src/utils/json.js";
+import { redactSecrets } from "../src/utils/text.js";
 
 function makeDemoProblem(): Problem {
   const problems = validateProblems(
@@ -235,10 +233,10 @@ describe("problem loader and submission CSV", () => {
   });
 
   test("extracts JSON from markdown fences, supports NOT_SOLVABLE, and round-trips CSV atomically", () => {
-    expect(extractAnswerObject('Here is the result:\n```json\n{"a": 1.25}\n```')).toEqual({
+    expect(extractJsonObject('Here is the result:\n```json\n{"a": 1.25}\n```')).toEqual({
       a: 1.25,
     });
-    expect(extractAnswerObject('Done: {"a": 1, "a": 2}')).toBeNull();
+    expect(extractJsonObject('Done: {"a": 1, "a": 2}')).toBeNull();
 
     const demo = makeDemoProblem();
     const { rows } = buildSubmissionRows(
@@ -262,8 +260,8 @@ describe("problem loader and submission CSV", () => {
     const score = scoreDemoSubmissionRows(rows);
     expect(score.passed).toBe(true);
 
-    const csv = serializeSubmissionCsv(rows, expectedRowIds([demo]));
-    const parsed = parseSubmissionCsv(csv);
+    const csv = serializeCsvRows(rows, expectedRowIds([demo]));
+    const parsed = parseCsvRows(csv);
     expect(parsed).toEqual(rows);
     expect(validateCsvTraceRows(parsed, { demo: true })["DEMO_trace"]?.status).toBe("valid");
 
