@@ -9,6 +9,7 @@ import {
   parseSubmissionCsv,
   saveRunArtifacts,
 } from "../src/competition/submission.js";
+import { DEFAULT_MODEL_ID } from "../src/config/env.js";
 
 const PURE_MODULES = [
   "src/competition/problems.ts",
@@ -27,6 +28,12 @@ const HAS_UPSTREAM_DATA =
 const HAS_UPSTREAM_CONTRACT = existsSync(UPSTREAM_DEMO) && existsSync(UPSTREAM_TRACE_CONTRACT);
 
 describe("executable architecture contracts", () => {
+  test("defaults to the base model the competition mandates", () => {
+    const mandated = "qwen/qwen3.6-35b-a3b";
+    expect(DEFAULT_MODEL_ID).toBe(mandated);
+    expect(readFileSync(resolve(".env.example"), "utf8")).toContain(`MODEL_ID=${mandated}\n`);
+  });
+
   test("pure competition and eval modules have zero network or AI SDK imports", () => {
     const forbidden = [
       /from\s+["']ai["']/,
@@ -119,7 +126,7 @@ describe("executable architecture contracts", () => {
         });
         expect(proc.exitCode).toBe(0);
         const parsed = JSON.parse(new TextDecoder().decode(proc.stdout)) as {
-          DEMO_trace?: { status?: string };
+          readonly DEMO_trace?: { readonly status?: string };
         };
         expect(parsed.DEMO_trace?.status).toBe("valid");
       } finally {

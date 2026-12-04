@@ -9,18 +9,19 @@ import {
   loadProblems,
   selectProblems,
   workspaceProfileId,
-  type Problem,
 } from "./competition/problems.js";
+import type { Problem } from "./competition/problems.js";
 import {
   atomicWriteFile,
   buildSubmissionRows,
   evaluateSavedTask,
   readRunCsv,
   saveRunArtifacts,
-  type ProblemExecutionOutcome,
 } from "./competition/submission.js";
+import type { ProblemExecutionOutcome } from "./competition/submission.js";
 import { GiuliaWorkspaceClient } from "./competition/workspace.js";
-import { loadRuntimeConfig, type RuntimeConfig } from "./config/env.js";
+import { loadRuntimeConfig } from "./config/env.js";
+import type { RuntimeConfig } from "./config/env.js";
 
 const DEFAULT_DEMO_PROBLEMS = "data/upstream/demo_problem.json";
 const DEFAULT_CHALLENGE_PROBLEMS = "data/upstream/problems.json";

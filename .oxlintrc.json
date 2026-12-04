@@ -1,6 +1,10 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["typescript", "unicorn", "oxc"],
+  "plugins": ["typescript", "unicorn", "oxc", "import"],
+  "jsPlugins": ["./lint/aran-plugin.ts"],
+  "options": {
+    "typeAware": true
+  },
   "categories": {
     "correctness": "error",
     "suspicious": "error",
@@ -8,10 +12,27 @@
     "perf": "warn"
   },
   "rules": {
+    "aran/no-comments": "error",
+    "aran/naming": "error",
+    "aran/top-level-return-type": "error",
+    "aran/readonly-properties": "error",
+    "aran/interface-over-intersection": "error",
     "typescript/no-explicit-any": "error",
     "typescript/consistent-type-imports": "error",
     "typescript/consistent-type-assertions": ["error", { "assertionStyle": "never" }],
     "typescript/no-non-null-assertion": "error",
+    "typescript/switch-exhaustiveness-check": [
+      "error",
+      { "considerDefaultExhaustiveForUnions": false }
+    ],
+    "typescript/no-unsafe-argument": "error",
+    "typescript/no-unsafe-assignment": "error",
+    "typescript/no-unsafe-call": "error",
+    "typescript/no-unsafe-member-access": "error",
+    "typescript/no-unsafe-return": "error",
+    "import/consistent-type-specifier-style": ["error", "prefer-top-level"],
+    "import/no-default-export": "error",
+    "unicorn/filename-case": ["error", { "case": "kebabCase" }],
     "no-await-in-loop": "off",
     "no-console": "off",
     "no-unused-vars": "error",
@@ -21,7 +42,27 @@
     {
       "files": ["tests/**/*.ts"],
       "rules": {
-        "typescript/consistent-type-assertions": "off"
+        "typescript/consistent-type-assertions": "off",
+        "typescript/no-unsafe-type-assertion": "off",
+        "typescript/await-thenable": "off",
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "bun:test",
+                "importNames": ["mock", "spyOn"],
+                "message": "Run our own modules for real; fake only system boundaries."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["lint/aran-plugin.ts"],
+      "rules": {
+        "import/no-default-export": "off"
       }
     }
   ],

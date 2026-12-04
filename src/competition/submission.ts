@@ -10,14 +10,10 @@ import {
   readFileSync,
 } from "node:fs";
 import { dirname, join, basename } from "node:path";
-import { expectedRowIds, optionalFieldsForProblem, type Problem } from "./problems.js";
-import {
-  strictJsonParse,
-  validateTrace,
-  type AgentRunStatus,
-  type TraceEnvelope,
-  type ValidationReport,
-} from "../app/evals/trace.js";
+import { expectedRowIds, optionalFieldsForProblem } from "./problems.js";
+import type { Problem } from "./problems.js";
+import { strictJsonParse, validateTrace } from "../app/evals/trace.js";
+import type { AgentRunStatus, TraceEnvelope, ValidationReport } from "../app/evals/trace.js";
 
 export interface ProblemExecutionOutcome {
   readonly id: string;

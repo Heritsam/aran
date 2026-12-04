@@ -1,14 +1,11 @@
 import { createOpenRouter } from "@openrouter/ai-sdk-provider";
 import { generateText, stepCountIs } from "ai";
-import {
-  redactSecrets,
-  type AssistantTraceMessage,
-  type TraceMessage,
-  type TraceToolCall,
-} from "../evals/trace.js";
+import { redactSecrets } from "../evals/trace.js";
+import type { AssistantTraceMessage, TraceMessage, TraceToolCall } from "../evals/trace.js";
 import { buildRanSystemPrompt } from "../prompts/ran.js";
 import { createBudgetState, getBudgetAvailability, toRunMetrics } from "../tools/budget.js";
-import { openGiuliaMcpSession, type GiuliaMcpSession } from "../tools/giulia-mcp.js";
+import { openGiuliaMcpSession } from "../tools/giulia-mcp.js";
+import type { GiuliaMcpSession } from "../tools/giulia-mcp.js";
 import type { AgentContext, AgentResult, AgentTask, RanAgent } from "./registry.js";
 
 function toNonEmptyToolCalls(

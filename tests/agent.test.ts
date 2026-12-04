@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { resolveAgent } from "../src/app/agents/registry.js";
 import { validateAgentResult, validateConversation } from "../src/app/evals/trace.js";
-import { validateProblems, workspaceProfileId, type Problem } from "../src/competition/problems.js";
+import { validateProblems, workspaceProfileId } from "../src/competition/problems.js";
+import type { Problem } from "../src/competition/problems.js";
 import { GiuliaWorkspaceClient } from "../src/competition/workspace.js";
 import { executeRun } from "../src/run.js";
 
@@ -40,12 +41,41 @@ function makeDemoProblem(maxRuns: number = 1): Problem {
   return first;
 }
 
+interface WorkspaceRecord {
+  readonly max_runs: number;
+  readonly profile_id: string | null;
+}
+
+interface McpCall {
+  readonly method: string;
+  readonly toolName?: string;
+  readonly workspaceHeader: string | null;
+}
+
+interface SeenRequest {
+  readonly model: string;
+  readonly seed: number | undefined;
+  readonly temperature: number | undefined;
+  readonly toolNames: string[];
+}
+
+interface MockGiuliaServer {
+  readonly baseUrl: string;
+  readonly workspaces: Map<string, WorkspaceRecord>;
+  readonly mcpCalls: McpCall[];
+}
+
+interface MockOpenRouterServer {
+  readonly baseUrl: string;
+  readonly seenRequests: SeenRequest[];
+}
+
 function startMockGiuliaServer(options?: {
   readonly delayRunMs?: number;
   readonly delayListToolsMs?: number;
-}) {
-  const workspaces = new Map<string, { max_runs: number; profile_id: string | null }>();
-  const mcpCalls: { method: string; toolName?: string; workspaceHeader: string | null }[] = [];
+}): MockGiuliaServer {
+  const workspaces = new Map<string, WorkspaceRecord>();
+  const mcpCalls: McpCall[] = [];
   let workspaceCounter = 0;
 
   const server = Bun.serve({
@@ -72,12 +102,15 @@ function startMockGiuliaServer(options?: {
 
       if (req.method === "GET" && url.pathname === "/api/workspaces") {
         return Response.json({
-          workspaces: [...workspaces.keys()].map((workspace_id) => ({ workspace_id })),
+          workspaces: [...workspaces.keys()].map((id) => ({ workspace_id: id })),
         });
       }
 
       if (req.method === "POST" && url.pathname === "/api/create_workspace") {
-        const body = (await req.json()) as { max_runs: number; profile_id?: string };
+        const body = (await req.json()) as {
+          readonly max_runs: number;
+          readonly profile_id?: string;
+        };
         workspaceCounter += 1;
         const workspaceId = `ws_${workspaceCounter}`;
         workspaces.set(workspaceId, {
@@ -104,10 +137,13 @@ function startMockGiuliaServer(options?: {
       if (req.method === "POST" && url.pathname === "/mcp") {
         const workspaceHeader = req.headers.get("x-workspace-id");
         const rpc = (await req.json()) as {
-          jsonrpc: "2.0";
-          id?: number | string;
-          method: string;
-          params?: { name?: string; arguments?: Record<string, unknown> };
+          readonly jsonrpc: "2.0";
+          readonly id?: number | string;
+          readonly method: string;
+          readonly params?: {
+            readonly name?: string;
+            readonly arguments?: Record<string, unknown>;
+          };
         };
 
         if (rpc.method === "initialize") {
@@ -230,13 +266,8 @@ function startMockGiuliaServer(options?: {
 function startMockOpenRouterServer(options?: {
   readonly finalAnswerContent?: string;
   readonly callUnknownToolOnStep0?: boolean;
-}) {
-  const seenRequests: {
-    model: string;
-    seed: number | undefined;
-    temperature: number | undefined;
-    toolNames: string[];
-  }[] = [];
+}): MockOpenRouterServer {
+  const seenRequests: SeenRequest[] = [];
 
   const server = Bun.serve({
     port: 0,
@@ -247,10 +278,10 @@ function startMockOpenRouterServer(options?: {
       }
 
       const body = (await req.json()) as {
-        model: string;
-        seed?: number;
-        temperature?: number;
-        tools?: { function?: { name?: string } }[];
+        readonly model: string;
+        readonly seed?: number;
+        readonly temperature?: number;
+        readonly tools?: { readonly function?: { readonly name?: string } }[];
       };
 
       const stepIndex = seenRequests.length;

@@ -20,6 +20,14 @@ function printHelp(): void {
   );
 }
 
+function previewContent(message: object): string {
+  const content: unknown = "content" in message ? message.content : null;
+  if (content === null || content === undefined) {
+    return "";
+  }
+  return (typeof content === "string" ? content : JSON.stringify(content)).slice(0, 120);
+}
+
 async function runQuota(): Promise<number> {
   const config = loadGiuliaConfig();
   const client = new GiuliaWorkspaceClient({
@@ -90,7 +98,9 @@ function runTraceInspect(csvPath: string, code: string): number {
     console.log("Trace:   empty or invalid");
     return 1;
   }
-  const conversation = Array.isArray(parsed.conversation) ? parsed.conversation : [];
+  const conversation: readonly unknown[] = Array.isArray(parsed.conversation)
+    ? parsed.conversation
+    : [];
   console.log(`Messages: ${conversation.length}`);
   for (const [index, message] of conversation.entries()) {
     if (typeof message !== "object" || message === null) {
@@ -113,12 +123,9 @@ function runTraceInspect(csvPath: string, code: string): number {
       console.log(`  [${index}] assistant -> tools: ${names}`);
     } else if (role === "tool") {
       const id = "tool_call_id" in message ? String(message.tool_call_id) : "?";
-      const content = "content" in message ? String(message.content) : "";
-      console.log(`  [${index}] tool (${id}): ${content.slice(0, 120)}`);
+      console.log(`  [${index}] tool (${id}): ${previewContent(message)}`);
     } else {
-      const content =
-        "content" in message && message.content !== null ? String(message.content) : "";
-      console.log(`  [${index}] ${role}: ${content.slice(0, 120)}`);
+      console.log(`  [${index}] ${role}: ${previewContent(message)}`);
     }
   }
   return 0;

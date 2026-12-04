@@ -25,8 +25,8 @@ import {
   selectProblems,
   validateProblems,
   workspaceProfileId,
-  type Problem,
 } from "../src/competition/problems.js";
+import type { Problem } from "../src/competition/problems.js";
 import {
   buildSubmissionRows,
   evaluateSavedTask,

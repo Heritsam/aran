@@ -1,12 +1,13 @@
-import { createMCPClient, type MCPClient } from "@ai-sdk/mcp";
+import { createMCPClient } from "@ai-sdk/mcp";
+import type { MCPClient } from "@ai-sdk/mcp";
 import type { Tool, ToolSet } from "ai";
 import {
   createBudgetState,
   recordTokenUsage,
   recordToolCall,
   reserveSimulation,
-  type BudgetState,
 } from "./budget.js";
+import type { BudgetState } from "./budget.js";
 import type { WorkspaceId } from "../../competition/workspace.js";
 
 const SIMULATION_TOOL_NAME = "run_simulation";
@@ -95,7 +96,7 @@ function wrapTool(params: {
       }
 
       try {
-        const result = await baseExecute(input, options);
+        const result: unknown = await baseExecute(input, options);
         return stringifyMcpOutput(result);
       } catch (error) {
         if (options.abortSignal?.aborted) {
