@@ -1,0 +1,3 @@
+{
+    "ignorePatterns": ["data/upstream/**", "runs/**", "node_modules/**", "bun.lock"]
+}
