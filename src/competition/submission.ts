@@ -6,7 +6,7 @@ import {
   closeSync,
   writeSync,
   renameSync,
-  unlinkSync,
+  rmSync,
   readFileSync,
 } from "node:fs";
 import { dirname, join, basename } from "node:path";
@@ -400,6 +400,7 @@ export function evaluateSavedTask(
 export function atomicWriteFile(filePath: string, text: string): void {
   mkdirSync(dirname(filePath), { recursive: true });
   const tempPath = join(dirname(filePath), `${basename(filePath)}.${randomUUID()}.tmp`);
+  let renamed = false;
   try {
     const fd = openSync(tempPath, "w");
     try {
@@ -409,11 +410,10 @@ export function atomicWriteFile(filePath: string, text: string): void {
       closeSync(fd);
     }
     renameSync(tempPath, filePath);
+    renamed = true;
   } finally {
-    try {
-      unlinkSync(tempPath);
-    } catch {
-      // File already renamed into place.
+    if (!renamed) {
+      rmSync(tempPath, { force: true });
     }
   }
 }
