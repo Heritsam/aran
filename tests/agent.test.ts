@@ -1,8 +1,12 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { resolveAgent } from "../src/app/agents/registry.js";
 import { validateAgentResult, validateConversation } from "../src/app/evals/trace.js";
 import { validateProblems, workspaceProfileId, type Problem } from "../src/competition/problems.js";
 import { GiuliaWorkspaceClient } from "../src/competition/workspace.js";
+import { executeRun } from "../src/run.js";
 
 interface ActiveServer {
   stop(closeActiveConnections?: boolean): void;
@@ -451,5 +455,68 @@ describe("Giulia workspace + MCP + Vercel AI SDK OpenRouter integration", () => 
     expect(result.status).toBe("killed");
     expect(result.finalAnswer).toBeNull();
     expect(validateConversation(result.conversation)).toEqual({ status: "valid", errors: [] });
+  });
+
+  test("executeRun writes CSV and run artifacts and --resume skips completed tasks idempotently", async () => {
+    const giulia = startMockGiuliaServer();
+    const openrouter = startMockOpenRouterServer();
+    const dir = mkdtempSync(join(tmpdir(), "aran-run-"));
+
+    try {
+      const problemsPath = join(dir, "demo.json");
+      await Bun.write(
+        problemsPath,
+        JSON.stringify([
+          {
+            id: "ran_challenge_demo",
+            submission_id: "DEMO",
+            question: "Run baseline and return throughput.",
+            max_runs: 1,
+            output_fields: ["baseline_mean_throughput_Mbps"],
+          },
+        ]),
+      );
+
+      const outputPath = join(dir, "demo_submission.csv");
+      const runtimeConfig = {
+        giuliaApiKey: "giulia-secret-key",
+        giuliaBaseUrl: giulia.baseUrl,
+        modelApiKey: "openrouter-secret-key",
+        modelBaseUrl: openrouter.baseUrl,
+        modelId: "qwen/qwen3.6-35b-a3b",
+        agentSeed: 42,
+        agentTemperature: 0,
+        agentMaxSteps: 10,
+      };
+
+      const first = await executeRun(
+        { demo: true, problemsPath, outputPath, resume: false, force: false },
+        runtimeConfig,
+      );
+      expect(first.executed).toBe(1);
+      expect(first.skipped).toBe(0);
+      expect(first.succeeded).toBe(1);
+      expect(first.failed).toBe(0);
+      expect(existsSync(outputPath)).toBe(true);
+      expect(existsSync(join(first.runDir, "run.json"))).toBe(true);
+      expect(existsSync(join(first.runDir, "conversations.jsonl"))).toBe(true);
+      expect(existsSync(join(first.runDir, "problems", "DEMO.json"))).toBe(true);
+
+      const runJsonText = readFileSync(join(first.runDir, "run.json"), "utf8");
+      expect(runJsonText).not.toContain("giulia-secret-key");
+      expect(runJsonText).not.toContain("openrouter-secret-key");
+
+      const callsAfterFirst = openrouter.seenRequests.length;
+      const resumed = await executeRun(
+        { demo: false, outputPath, resume: true, force: false },
+        runtimeConfig,
+      );
+      expect(resumed.executed).toBe(0);
+      expect(resumed.skipped).toBe(1);
+      expect(resumed.succeeded).toBe(1);
+      expect(openrouter.seenRequests.length).toBe(callsAfterFirst);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
