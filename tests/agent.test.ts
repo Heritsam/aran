@@ -1,0 +1,455 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { resolveAgent } from "../src/app/agents/registry.js";
+import { validateAgentResult, validateConversation } from "../src/app/evals/trace.js";
+import { validateProblems, workspaceProfileId, type Problem } from "../src/competition/problems.js";
+import { GiuliaWorkspaceClient } from "../src/competition/workspace.js";
+
+interface ActiveServer {
+  stop(closeActiveConnections?: boolean): void;
+}
+
+const servers: ActiveServer[] = [];
+
+afterEach(() => {
+  while (servers.length > 0) {
+    servers.pop()?.stop(true);
+  }
+});
+
+function makeDemoProblem(maxRuns: number = 1): Problem {
+  const list = validateProblems(
+    [
+      {
+        id: "ran_challenge_demo",
+        submission_id: "DEMO",
+        question: "Run baseline and return throughput.",
+        max_runs: maxRuns,
+        output_fields: ["baseline_mean_throughput_Mbps"],
+      },
+    ],
+    { demo: true },
+  );
+  const first = list[0];
+  if (!first) {
+    throw new Error("Expected demo problem");
+  }
+  return first;
+}
+
+function startMockGiuliaServer(options?: { readonly delayRunMs?: number }) {
+  const workspaces = new Map<string, { max_runs: number; profile_id: string | null }>();
+  const mcpCalls: { method: string; toolName?: string; workspaceHeader: string | null }[] = [];
+  let workspaceCounter = 0;
+
+  const server = Bun.serve({
+    port: 0,
+    async fetch(req) {
+      const url = new URL(req.url);
+      const apiKey = req.headers.get("x-api-key");
+      if (apiKey !== "giulia-secret-key") {
+        return Response.json({ detail: "Invalid key" }, { status: 401 });
+      }
+
+      if (req.method === "GET" && url.pathname === "/me") {
+        return Response.json({
+          authenticated: true,
+          simulation_quota: {
+            used: 5,
+            limit: 100,
+            remaining: 95,
+            unit: "steps",
+            day: "2026-12-05",
+          },
+        });
+      }
+
+      if (req.method === "GET" && url.pathname === "/api/workspaces") {
+        return Response.json({
+          workspaces: [...workspaces.keys()].map((workspace_id) => ({ workspace_id })),
+        });
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/create_workspace") {
+        const body = (await req.json()) as { max_runs: number; profile_id?: string };
+        workspaceCounter += 1;
+        const workspaceId = `ws_${workspaceCounter}`;
+        workspaces.set(workspaceId, {
+          max_runs: body.max_runs,
+          profile_id: body.profile_id ?? null,
+        });
+        return Response.json({ workspace_id: workspaceId });
+      }
+
+      if (url.pathname.startsWith("/api/workspaces/")) {
+        const id = url.pathname.slice("/api/workspaces/".length);
+        if (req.method === "GET") {
+          const entry = workspaces.get(id);
+          return entry
+            ? Response.json({ workspace_id: id, max_runs: entry.max_runs })
+            : new Response("Not found", { status: 404 });
+        }
+        if (req.method === "DELETE") {
+          workspaces.delete(id);
+          return Response.json({ deleted: true });
+        }
+      }
+
+      if (req.method === "POST" && url.pathname === "/mcp") {
+        const workspaceHeader = req.headers.get("x-workspace-id");
+        const rpc = (await req.json()) as {
+          jsonrpc: "2.0";
+          id?: number | string;
+          method: string;
+          params?: { name?: string; arguments?: Record<string, unknown> };
+        };
+
+        if (rpc.method === "initialize") {
+          mcpCalls.push({ method: rpc.method, workspaceHeader });
+          return new Response(
+            JSON.stringify({
+              jsonrpc: "2.0",
+              id: rpc.id,
+              result: {
+                protocolVersion: "2025-06-18",
+                capabilities: { tools: {} },
+                serverInfo: { name: "mock-giulia", version: "1.0.0" },
+              },
+            }),
+            {
+              headers: {
+                "Content-Type": "application/json",
+                "Mcp-Session-Id": "sess_mock_1",
+              },
+            },
+          );
+        }
+
+        if (rpc.method === "notifications/initialized") {
+          mcpCalls.push({ method: rpc.method, workspaceHeader });
+          return new Response(null, { status: 202 });
+        }
+
+        if (rpc.method === "tools/list") {
+          mcpCalls.push({ method: rpc.method, workspaceHeader });
+          return Response.json({
+            jsonrpc: "2.0",
+            id: rpc.id,
+            result: {
+              tools: [
+                {
+                  name: "create_simulation",
+                  description: "Create a simulation",
+                  inputSchema: {
+                    type: "object",
+                    properties: { scenario_model: { type: "string" } },
+                    required: ["scenario_model"],
+                  },
+                },
+                {
+                  name: "run_simulation",
+                  description: "Run a simulation",
+                  inputSchema: {
+                    type: "object",
+                    properties: { sim_id: { type: "string" } },
+                    required: ["sim_id"],
+                  },
+                },
+                {
+                  name: "get_aggregated_results",
+                  description: "Get KPI aggregates",
+                  inputSchema: {
+                    type: "object",
+                    properties: { sim_id: { type: "string" } },
+                    required: ["sim_id"],
+                  },
+                },
+              ],
+            },
+          });
+        }
+
+        if (rpc.method === "tools/call") {
+          const toolName = rpc.params?.name ?? "unknown";
+          mcpCalls.push({ method: rpc.method, toolName, workspaceHeader });
+
+          if (toolName === "run_simulation" && options?.delayRunMs) {
+            await Bun.sleep(options.delayRunMs);
+          }
+
+          const payloadByTool: Record<string, unknown> = {
+            create_simulation: { sim_id: "sim_001" },
+            run_simulation: { status: "completed", sim_id: "sim_001" },
+            get_aggregated_results: {
+              sim_id: "sim_001",
+              ue_throughput_Mbps: { mean: 7.597 },
+              note: "leaked key giulia-secret-key should be redacted",
+            },
+          };
+
+          return Response.json({
+            jsonrpc: "2.0",
+            id: rpc.id,
+            result: {
+              content: [
+                { type: "text", text: JSON.stringify(payloadByTool[toolName] ?? { ok: true }) },
+              ],
+              isError: false,
+            },
+          });
+        }
+
+        return new Response("Unsupported MCP method", { status: 400 });
+      }
+
+      if (req.method === "DELETE" && url.pathname === "/mcp") {
+        return new Response(null, { status: 204 });
+      }
+
+      return new Response("Not found", { status: 404 });
+    },
+  });
+
+  servers.push(server);
+  return {
+    baseUrl: `http://127.0.0.1:${server.port}`,
+    workspaces,
+    mcpCalls,
+  };
+}
+
+function startMockOpenRouterServer() {
+  const seenRequests: {
+    model: string;
+    seed: number | undefined;
+    temperature: number | undefined;
+    toolNames: string[];
+  }[] = [];
+
+  const server = Bun.serve({
+    port: 0,
+    async fetch(req) {
+      const url = new URL(req.url);
+      if (req.method !== "POST" || !url.pathname.endsWith("/chat/completions")) {
+        return new Response("Not found", { status: 404 });
+      }
+
+      const body = (await req.json()) as {
+        model: string;
+        seed?: number;
+        temperature?: number;
+        tools?: { function?: { name?: string } }[];
+      };
+
+      const stepIndex = seenRequests.length;
+      seenRequests.push({
+        model: body.model,
+        seed: body.seed,
+        temperature: body.temperature,
+        toolNames: (body.tools ?? [])
+          .map((entry) => entry.function?.name)
+          .filter((name): name is string => Boolean(name)),
+      });
+
+      if (stepIndex === 0) {
+        return Response.json({
+          id: "chatcmpl_1",
+          object: "chat.completion",
+          created: 1700000000,
+          model: body.model,
+          choices: [
+            {
+              index: 0,
+              finish_reason: "tool_calls",
+              message: {
+                role: "assistant",
+                content: null,
+                tool_calls: [
+                  {
+                    id: "call_create",
+                    type: "function",
+                    function: {
+                      name: "create_simulation",
+                      arguments: JSON.stringify({ scenario_model: "ITU_R_M2135_UMa" }),
+                    },
+                  },
+                  {
+                    id: "call_run",
+                    type: "function",
+                    function: {
+                      name: "run_simulation",
+                      arguments: JSON.stringify({ sim_id: "sim_001" }),
+                    },
+                  },
+                ],
+              },
+            },
+          ],
+          usage: { prompt_tokens: 100, completion_tokens: 30, total_tokens: 130 },
+        });
+      }
+
+      if (stepIndex === 1) {
+        return Response.json({
+          id: "chatcmpl_2",
+          object: "chat.completion",
+          created: 1700000001,
+          model: body.model,
+          choices: [
+            {
+              index: 0,
+              finish_reason: "tool_calls",
+              message: {
+                role: "assistant",
+                content: null,
+                tool_calls: [
+                  {
+                    id: "call_agg",
+                    type: "function",
+                    function: {
+                      name: "get_aggregated_results",
+                      arguments: JSON.stringify({ sim_id: "sim_001" }),
+                    },
+                  },
+                ],
+              },
+            },
+          ],
+          usage: { prompt_tokens: 150, completion_tokens: 20, total_tokens: 170 },
+        });
+      }
+
+      return Response.json({
+        id: "chatcmpl_3",
+        object: "chat.completion",
+        created: 1700000002,
+        model: body.model,
+        choices: [
+          {
+            index: 0,
+            finish_reason: "stop",
+            message: {
+              role: "assistant",
+              content: '{"baseline_mean_throughput_Mbps": 7.597}',
+            },
+          },
+        ],
+        usage: { prompt_tokens: 200, completion_tokens: 15, total_tokens: 215 },
+      });
+    },
+  });
+
+  servers.push(server);
+  return {
+    baseUrl: `http://127.0.0.1:${server.port}/api/v1`,
+    seenRequests,
+  };
+}
+
+describe("Giulia workspace + MCP + Vercel AI SDK OpenRouter integration", () => {
+  test("discovers MCP tools, gates run_simulation after budget exhaustion, redacts secrets, and validates trace", async () => {
+    const giulia = startMockGiuliaServer();
+    const openrouter = startMockOpenRouterServer();
+    const problem = makeDemoProblem(1);
+
+    const wsClient = new GiuliaWorkspaceClient({
+      baseUrl: giulia.baseUrl,
+      apiKey: "giulia-secret-key",
+    });
+
+    const quota = await wsClient.fetchQuota();
+    expect(quota?.simulation_quota?.remaining).toBe(95);
+
+    const workspaceId = await wsClient.createWorkspace({
+      maxRuns: problem.max_runs,
+      profileId: workspaceProfileId(problem),
+    });
+
+    const agent = resolveAgent("ran", {
+      modelId: "qwen/qwen3.6-35b-a3b",
+      modelBaseUrl: openrouter.baseUrl,
+      modelApiKey: "openrouter-secret-key",
+      seed: 42,
+      temperature: 0,
+      maxSteps: 10,
+    });
+
+    const result = await agent.run({
+      problem,
+      timeoutSeconds: 30,
+      giulia: { baseUrl: giulia.baseUrl, apiKey: "giulia-secret-key", workspaceId },
+    });
+
+    expect(await wsClient.deleteWorkspace(workspaceId)).toBe(true);
+    expect(giulia.workspaces.size).toBe(0);
+
+    expect(result.status).toBe("completed");
+    expect(result.finalAnswer).toBe('{"baseline_mean_throughput_Mbps": 7.597}');
+    expect(result.metrics.simulationsUsed).toBe(1);
+    expect(result.metrics.simulationLimit).toBe(1);
+    expect(result.metrics.toolCalls).toBe(3);
+    expect(result.metrics.inputTokens).toBe(450);
+    expect(result.metrics.outputTokens).toBe(65);
+
+    expect(openrouter.seenRequests[0]?.model).toBe("qwen/qwen3.6-35b-a3b");
+    expect(openrouter.seenRequests[0]?.seed).toBe(42);
+    expect(openrouter.seenRequests[0]?.temperature).toBe(0);
+    expect(openrouter.seenRequests[0]?.toolNames).toContain("run_simulation");
+    expect(openrouter.seenRequests[1]?.toolNames).not.toContain("run_simulation");
+    expect(openrouter.seenRequests[1]?.toolNames).toContain("get_aggregated_results");
+
+    expect(giulia.mcpCalls.every((call) => call.workspaceHeader === workspaceId)).toBe(true);
+
+    const serializedTrace = JSON.stringify(result.conversation);
+    expect(serializedTrace).not.toContain("giulia-secret-key");
+    expect(serializedTrace).not.toContain("openrouter-secret-key");
+    expect(serializedTrace).toContain("[redacted]");
+
+    expect(
+      validateAgentResult({
+        status: result.status,
+        final_answer: result.finalAnswer,
+        conversation: result.conversation,
+      }),
+    ).toEqual({ status: "valid", errors: [] });
+  });
+
+  test("preserves valid partial trace with unanswered call when aborted mid-simulation", async () => {
+    const giulia = startMockGiuliaServer({ delayRunMs: 1_500 });
+    const openrouter = startMockOpenRouterServer();
+    const problem = makeDemoProblem(2);
+
+    const wsClient = new GiuliaWorkspaceClient({
+      baseUrl: giulia.baseUrl,
+      apiKey: "giulia-secret-key",
+    });
+    const workspaceId = await wsClient.createWorkspace({
+      maxRuns: problem.max_runs,
+      profileId: null,
+    });
+
+    const agent = resolveAgent("ran", {
+      modelId: "qwen/qwen3.6-35b-a3b",
+      modelBaseUrl: openrouter.baseUrl,
+      modelApiKey: "openrouter-secret-key",
+      seed: 42,
+      temperature: 0,
+      maxSteps: 10,
+    });
+
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(new Error("SIGINT")), 150);
+
+    const result = await agent.run(
+      {
+        problem,
+        timeoutSeconds: 30,
+        giulia: { baseUrl: giulia.baseUrl, apiKey: "giulia-secret-key", workspaceId },
+      },
+      controller.signal,
+    );
+
+    expect(result.status).toBe("killed");
+    expect(result.finalAnswer).toBeNull();
+    expect(validateConversation(result.conversation)).toEqual({ status: "valid", errors: [] });
+  });
+});
