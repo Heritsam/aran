@@ -8,16 +8,20 @@ import { parseCsvRows } from "./utils/csv.js";
 import { errorMessage, isPlainObject } from "./utils/guards.js";
 import { strictJsonParse } from "./utils/json.js";
 
+const COMMANDS = [
+  ["quota", "Show remaining GiuliaAPI daily step quota and open workspaces"],
+  ["validate <csv> [--demo]", "Validate all traces in a submission CSV against trace_contract"],
+  ["score-demo <csv>", "Compare a demo submission CSV against the official reference answer"],
+  ["trace <csv> <C01|DEMO>", "Inspect saved answer fields and tool call summary for one problem"],
+] as const;
+
 function printHelp(): void {
   console.log(
     [
       "Usage: bun src/inspect.ts <command> [args]",
       "",
       "Commands:",
-      "  quota                       Show remaining GiuliaAPI daily step quota and open workspaces",
-      "  validate <csv> [--demo]     Validate all traces in a submission CSV against trace_contract",
-      "  score-demo <csv>            Compare a demo submission CSV against the official reference answer",
-      "  trace <csv> <C01|DEMO>      Inspect saved answer fields and tool call summary for one problem",
+      ...COMMANDS.map(([usage, description]) => `  ${usage.padEnd(28)}${description}`),
     ].join("\n"),
   );
 }
