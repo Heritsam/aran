@@ -2,13 +2,13 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DEMO_REFERENCE_ANSWER, scoreDemoSubmissionRows } from "../src/app/evals/demo-scorer.js";
+import { DEMO_REFERENCE_ANSWER, scoreDemoSubmissionRows } from "../src/app/evals/demo-scorer";
 import {
   validateAgentResult,
   validateConversation,
   validateCsvTraceRows,
   validateTrace,
-} from "../src/app/evals/trace.js";
+} from "../src/app/evals/trace";
 import {
   createBudgetState,
   getBudgetAvailability,
@@ -16,24 +16,24 @@ import {
   recordToolCall,
   reserveSimulation,
   toRunMetrics,
-} from "../src/app/tools/budget.js";
+} from "../src/app/tools/budget";
 import {
   expectedRowIds,
   optionalFieldsForProblem,
   selectProblems,
   validateProblems,
   workspaceProfileId,
-} from "../src/competition/problems.js";
-import type { Problem } from "../src/competition/problems.js";
+} from "../src/competition/problems";
+import type { Problem } from "../src/competition/problems";
 import {
   buildSubmissionRows,
   evaluateSavedTask,
   readRunCsv,
   saveRunArtifacts,
-} from "../src/competition/submission.js";
-import { parseCsvRows, serializeCsvRows } from "../src/utils/csv.js";
-import { extractJsonObject, strictJsonParse } from "../src/utils/json.js";
-import { redactSecrets } from "../src/utils/text.js";
+} from "../src/competition/submission";
+import { parseCsvRows, serializeCsvRows } from "../src/utils/csv";
+import { extractJsonObject, strictJsonParse } from "../src/utils/json";
+import { redactSecrets } from "../src/utils/text";
 
 function makeDemoProblem(): Problem {
   const problems = validateProblems(

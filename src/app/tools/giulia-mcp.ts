@@ -1,18 +1,13 @@
 import { createMCPClient } from "@ai-sdk/mcp";
 import type { MCPClient } from "@ai-sdk/mcp";
 import type { Tool, ToolSet } from "ai";
-import type { WorkspaceId } from "../../competition/workspace.js";
-import { runWithTimeout } from "../../utils/async.js";
-import { errorMessage, isPlainObject } from "../../utils/guards.js";
-import { safeJsonStringify } from "../../utils/json.js";
-import { stripTrailingSlashes } from "../../utils/text.js";
-import {
-  createBudgetState,
-  recordTokenUsage,
-  recordToolCall,
-  reserveSimulation,
-} from "./budget.js";
-import type { BudgetState } from "./budget.js";
+import type { WorkspaceId } from "../../competition/workspace";
+import { runWithTimeout } from "../../utils/async";
+import { errorMessage, isPlainObject } from "../../utils/guards";
+import { safeJsonStringify } from "../../utils/json";
+import { stripTrailingSlashes } from "../../utils/text";
+import { createBudgetState, recordTokenUsage, recordToolCall, reserveSimulation } from "./budget";
+import type { BudgetState } from "./budget";
 
 const SIMULATION_TOOL_NAME = "run_simulation";
 const MCP_CLOSE_TIMEOUT_MS = 5_000;

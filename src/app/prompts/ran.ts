@@ -1,4 +1,4 @@
-import type { Problem } from "../../competition/problems.js";
+import type { Problem } from "../../competition/problems";
 
 export function buildRanSystemPrompt(problem: Problem): string {
   const fields = problem.output_fields.join(", ");

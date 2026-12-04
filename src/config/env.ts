@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { z } from "zod";
-import { optionalNonEmpty } from "../utils/guards.js";
+import { optionalNonEmpty } from "../utils/guards";
 
 export const DEFAULT_GIULIA_BASE_URL = "https://platform.giuliaapi.com";
 export const DEFAULT_MODEL_BASE_URL = "https://openrouter.ai/api/v1";

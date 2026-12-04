@@ -1,5 +1,5 @@
-import { hasOwn, isNonEmptyString, isPlainObject } from "../../utils/guards.js";
-import { isFiniteJsonValue, strictJsonParse } from "../../utils/json.js";
+import { hasOwn, isNonEmptyString, isPlainObject } from "../../utils/guards";
+import { isFiniteJsonValue, strictJsonParse } from "../../utils/json";
 
 export type TraceRole = "system" | "user" | "assistant" | "tool";
 export type AgentRunStatus = "completed" | "failed" | "timeout" | "killed";

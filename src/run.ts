@@ -1,29 +1,29 @@
 import { existsSync, readFileSync } from "node:fs";
 import { basename, dirname, extname, join, resolve } from "node:path";
 import { z } from "zod";
-import { listAgentNames, resolveAgent } from "./app/agents/registry.js";
-import { scoreDemoSubmissionRows } from "./app/evals/demo-scorer.js";
+import { listAgentNames, resolveAgent } from "./app/agents/registry";
+import { scoreDemoSubmissionRows } from "./app/evals/demo-scorer";
 import {
   datasetFingerprint,
   expectedRowIds,
   loadProblems,
   selectProblems,
   workspaceProfileId,
-} from "./competition/problems.js";
-import type { Problem } from "./competition/problems.js";
+} from "./competition/problems";
+import type { Problem } from "./competition/problems";
 import {
   buildSubmissionRows,
   evaluateSavedTask,
   readRunCsv,
   saveRunArtifacts,
-} from "./competition/submission.js";
-import type { ProblemExecutionOutcome } from "./competition/submission.js";
-import { GiuliaWorkspaceClient } from "./competition/workspace.js";
-import { loadRuntimeConfig } from "./config/env.js";
-import type { RuntimeConfig } from "./config/env.js";
-import { combineAbortSignals } from "./utils/async.js";
-import { atomicWriteFile } from "./utils/fs.js";
-import { errorMessage } from "./utils/guards.js";
+} from "./competition/submission";
+import type { ProblemExecutionOutcome } from "./competition/submission";
+import { GiuliaWorkspaceClient } from "./competition/workspace";
+import { loadRuntimeConfig } from "./config/env";
+import type { RuntimeConfig } from "./config/env";
+import { combineAbortSignals } from "./utils/async";
+import { atomicWriteFile } from "./utils/fs";
+import { errorMessage } from "./utils/guards";
 
 const DEFAULT_DEMO_PROBLEMS = "data/upstream/demo_problem.json";
 const DEFAULT_CHALLENGE_PROBLEMS = "data/upstream/problems.json";

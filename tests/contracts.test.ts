@@ -2,11 +2,11 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { DEMO_REFERENCE_ANSWER } from "../src/app/evals/demo-scorer.js";
-import { expectedRowIds, loadProblems } from "../src/competition/problems.js";
-import { buildSubmissionRows, saveRunArtifacts } from "../src/competition/submission.js";
-import { parseCsvRows } from "../src/utils/csv.js";
-import { DEFAULT_MODEL_ID } from "../src/config/env.js";
+import { DEMO_REFERENCE_ANSWER } from "../src/app/evals/demo-scorer";
+import { expectedRowIds, loadProblems } from "../src/competition/problems";
+import { buildSubmissionRows, saveRunArtifacts } from "../src/competition/submission";
+import { parseCsvRows } from "../src/utils/csv";
+import { DEFAULT_MODEL_ID } from "../src/config/env";
 
 const PURE_MODULES = [
   "src/competition/problems.ts",

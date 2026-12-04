@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { redactString, stripTrailingSlashes } from "../utils/text.js";
+import { redactString, stripTrailingSlashes } from "../utils/text";
 
 export const WorkspaceIdSchema = z.string().trim().min(1).brand<"WorkspaceId">();
 export type WorkspaceId = z.infer<typeof WorkspaceIdSchema>;

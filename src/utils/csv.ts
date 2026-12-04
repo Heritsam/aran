@@ -1,5 +1,5 @@
-import { hasOwn } from "./guards.js";
-import { stripBom } from "./text.js";
+import { hasOwn } from "./guards";
+import { stripBom } from "./text";
 
 export function escapeCsvCell(value: string): string {
   if (/[",\r\n]/.test(value)) {

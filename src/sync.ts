@@ -1,8 +1,8 @@
 import { mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { loadHfToken } from "./config/env.js";
-import { atomicWriteFile } from "./utils/fs.js";
-import { errorMessage } from "./utils/guards.js";
+import { loadHfToken } from "./config/env";
+import { atomicWriteFile } from "./utils/fs";
+import { errorMessage } from "./utils/guards";
 
 const HF_DATASET_REPO = "netop/AI-Agents-for-RAN-Challenge";
 const UPSTREAM_FILES = [

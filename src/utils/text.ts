@@ -1,4 +1,4 @@
-import { isPlainObject } from "./guards.js";
+import { isPlainObject } from "./guards";
 
 export function stripBom(text: string): string {
   return text.replace(/^\uFEFF/, "");

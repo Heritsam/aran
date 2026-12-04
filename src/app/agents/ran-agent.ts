@@ -1,15 +1,15 @@
 import { createOpenRouter } from "@openrouter/ai-sdk-provider";
 import { generateText, stepCountIs } from "ai";
-import { combineAbortSignals } from "../../utils/async.js";
-import { errorMessage } from "../../utils/guards.js";
-import { safeJsonStringify } from "../../utils/json.js";
-import { redactString } from "../../utils/text.js";
-import type { AssistantTraceMessage, TraceMessage, TraceToolCall } from "../evals/trace.js";
-import { buildRanSystemPrompt } from "../prompts/ran.js";
-import { createBudgetState, getBudgetAvailability, toRunMetrics } from "../tools/budget.js";
-import { openGiuliaMcpSession } from "../tools/giulia-mcp.js";
-import type { GiuliaMcpSession } from "../tools/giulia-mcp.js";
-import type { AgentContext, AgentResult, AgentTask, RanAgent } from "./registry.js";
+import { combineAbortSignals } from "../../utils/async";
+import { errorMessage } from "../../utils/guards";
+import { safeJsonStringify } from "../../utils/json";
+import { redactString } from "../../utils/text";
+import type { AssistantTraceMessage, TraceMessage, TraceToolCall } from "../evals/trace";
+import { buildRanSystemPrompt } from "../prompts/ran";
+import { createBudgetState, getBudgetAvailability, toRunMetrics } from "../tools/budget";
+import { openGiuliaMcpSession } from "../tools/giulia-mcp";
+import type { GiuliaMcpSession } from "../tools/giulia-mcp";
+import type { AgentContext, AgentResult, AgentTask, RanAgent } from "./registry";
 
 function toNonEmptyToolCalls(
   calls: readonly TraceToolCall[],

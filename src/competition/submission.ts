@@ -1,12 +1,12 @@
 import { readFileSync } from "node:fs";
-import { validateTrace } from "../app/evals/trace.js";
-import type { AgentRunStatus, TraceEnvelope, ValidationReport } from "../app/evals/trace.js";
-import { parseCsvRows, serializeCsvRows } from "../utils/csv.js";
-import { atomicWriteFile } from "../utils/fs.js";
-import { errorMessage, hasOwn, isPlainObject } from "../utils/guards.js";
-import { extractJsonObject, strictJsonParse } from "../utils/json.js";
-import { expectedRowIds, optionalFieldsForProblem } from "./problems.js";
-import type { Problem } from "./problems.js";
+import { validateTrace } from "../app/evals/trace";
+import type { AgentRunStatus, TraceEnvelope, ValidationReport } from "../app/evals/trace";
+import { parseCsvRows, serializeCsvRows } from "../utils/csv";
+import { atomicWriteFile } from "../utils/fs";
+import { errorMessage, hasOwn, isPlainObject } from "../utils/guards";
+import { extractJsonObject, strictJsonParse } from "../utils/json";
+import { expectedRowIds, optionalFieldsForProblem } from "./problems";
+import type { Problem } from "./problems";
 
 export interface ProblemExecutionOutcome {
   readonly id: string;

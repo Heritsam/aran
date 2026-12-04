@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { z } from "zod";
-import { strictJsonParse } from "../utils/json.js";
-import { stripBom } from "../utils/text.js";
+import { strictJsonParse } from "../utils/json";
+import { stripBom } from "../utils/text";
 
 const SAFE_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 

@@ -1,8 +1,8 @@
-import type { Problem } from "../../competition/problems.js";
-import type { WorkspaceId } from "../../competition/workspace.js";
-import type { AgentRunStatus, TraceMessage } from "../evals/trace.js";
-import type { RunMetrics } from "../tools/budget.js";
-import { createRanAgent } from "./ran-agent.js";
+import type { Problem } from "../../competition/problems";
+import type { WorkspaceId } from "../../competition/workspace";
+import type { AgentRunStatus, TraceMessage } from "../evals/trace";
+import type { RunMetrics } from "../tools/budget";
+import { createRanAgent } from "./ran-agent";
 
 export interface AgentContext {
   readonly modelId: string;

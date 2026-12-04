@@ -2,12 +2,12 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { resolveAgent } from "../src/app/agents/registry.js";
-import { validateAgentResult, validateConversation } from "../src/app/evals/trace.js";
-import { validateProblems, workspaceProfileId } from "../src/competition/problems.js";
-import type { Problem } from "../src/competition/problems.js";
-import { GiuliaWorkspaceClient } from "../src/competition/workspace.js";
-import { executeRun } from "../src/run.js";
+import { resolveAgent } from "../src/app/agents/registry";
+import { validateAgentResult, validateConversation } from "../src/app/evals/trace";
+import { validateProblems, workspaceProfileId } from "../src/competition/problems";
+import type { Problem } from "../src/competition/problems";
+import { GiuliaWorkspaceClient } from "../src/competition/workspace";
+import { executeRun } from "../src/run";
 
 interface ActiveServer {
   stop(closeActiveConnections?: boolean): void;

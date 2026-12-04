@@ -1,4 +1,4 @@
-import { isPlainObject } from "./guards.js";
+import { isPlainObject } from "./guards";
 
 export function isFiniteJsonValue(value: unknown): boolean {
   if (value === null || typeof value === "string" || typeof value === "boolean") {

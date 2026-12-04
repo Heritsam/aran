@@ -1,12 +1,12 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { scoreDemoSubmissionRows } from "./app/evals/demo-scorer.js";
-import { validateCsvTraceRows } from "./app/evals/trace.js";
-import { GiuliaWorkspaceClient } from "./competition/workspace.js";
-import { loadGiuliaConfig } from "./config/env.js";
-import { parseCsvRows } from "./utils/csv.js";
-import { errorMessage, isPlainObject } from "./utils/guards.js";
-import { strictJsonParse } from "./utils/json.js";
+import { scoreDemoSubmissionRows } from "./app/evals/demo-scorer";
+import { validateCsvTraceRows } from "./app/evals/trace";
+import { GiuliaWorkspaceClient } from "./competition/workspace";
+import { loadGiuliaConfig } from "./config/env";
+import { parseCsvRows } from "./utils/csv";
+import { errorMessage, isPlainObject } from "./utils/guards";
+import { strictJsonParse } from "./utils/json";
 
 const COMMANDS = [
   ["quota", "Show remaining GiuliaAPI daily step quota and open workspaces"],
