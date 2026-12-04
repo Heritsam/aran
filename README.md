@@ -16,7 +16,7 @@ bun install
 cp .env.example .env
 ```
 
-Set `GIULIA_API_KEY`, `MODEL_API_KEY` (OpenRouter), and `HF_TOKEN` (Hugging Face, after accepting the gate on `netop/AI-Agents-for-RAN-Challenge`).
+Request a Giulia API key by emailing megan@zindi.africa with subject "Giulia API key request". Set `GIULIA_API_KEY`, `MODEL_API_KEY` (OpenRouter), and `HF_TOKEN` (Hugging Face, after accepting the gate on `netop/AI-Agents-for-RAN-Challenge`).
 
 3. Sync the upstream competition files into `data/upstream/`.
 
@@ -69,14 +69,3 @@ bun run inspect trace runs/submission.csv C01
 ```bash
 bun run check
 ```
-
-## Project layout
-
-- `src/app/agents/` holds swappable agent implementations and the `--agent` registry.
-- `src/app/tools/` holds the Giulia MCP client and the simulation budget state machine.
-- `src/app/evals/` holds the trace contract validator and demo reference scorer.
-- `src/app/prompts/` holds the RAN engineering system prompt.
-- `src/competition/` holds problem loading, CSV serialization, resume state, and Giulia workspace lifecycle.
-- `src/config/env.ts` parses environment variables with Zod.
-- `src/run.ts`, `src/inspect.ts`, and `src/sync.ts` are the CLI entrypoints.
-- `tests/` contains unit tests, local HTTP MCP and OpenRouter integration tests, and executable architecture contract checks.
