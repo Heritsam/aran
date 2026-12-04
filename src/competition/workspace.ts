@@ -175,23 +175,6 @@ export class GiuliaWorkspaceClient {
     return parsed.data.workspace_id;
   }
 
-  async workspaceStats(workspaceId: WorkspaceId): Promise<Readonly<Record<string, unknown>>> {
-    try {
-      const response = await fetch(`${this.baseUrl}/api/workspaces/${workspaceId}`, {
-        headers: this.headers(workspaceId),
-        signal: AbortSignal.timeout(STATS_TIMEOUT_MS),
-      });
-      if (!response.ok) {
-        return {};
-      }
-      const raw: unknown = await response.json();
-      const parsed = z.record(z.string(), z.unknown()).safeParse(raw);
-      return parsed.success ? parsed.data : {};
-    } catch {
-      return {};
-    }
-  }
-
   async deleteWorkspace(workspaceId: WorkspaceId): Promise<boolean> {
     try {
       const response = await fetch(`${this.baseUrl}/api/workspaces/${workspaceId}`, {

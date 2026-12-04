@@ -14,7 +14,7 @@ const RuntimeEnvSchema = z.object({
   modelId: z.string().min(1).default(DEFAULT_MODEL_ID),
   agentSeed: z.coerce.number().int().default(42),
   agentTemperature: z.coerce.number().min(0).max(2).default(0),
-  agentMaxSteps: z.coerce.number().int().positive().default(30),
+  agentMaxSteps: z.coerce.number().int().positive().default(200),
 });
 
 export type RuntimeConfig = z.infer<typeof RuntimeEnvSchema>;
@@ -80,8 +80,7 @@ export function loadRuntimeConfig(
   const merged = mergeEnv(env, cwd);
   const modelBaseUrl =
     optionalNonEmpty(merged["MODEL_BASE_URL"]) ?? optionalNonEmpty(merged["OPENAI_BASE_URL"]);
-  const modelApiKey =
-    optionalNonEmpty(merged["MODEL_API_KEY"]) ?? optionalNonEmpty(merged["OPENROUTER_API_KEY"]);
+  const modelApiKey = optionalNonEmpty(merged["MODEL_API_KEY"]);
 
   return RuntimeEnvSchema.parse({
     giuliaApiKey: optionalNonEmpty(merged["GIULIA_API_KEY"]),

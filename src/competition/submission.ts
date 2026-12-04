@@ -4,7 +4,7 @@ import {
   openSync,
   fsyncSync,
   closeSync,
-  writeSync,
+  writeFileSync,
   renameSync,
   rmSync,
   readFileSync,
@@ -404,7 +404,7 @@ export function atomicWriteFile(filePath: string, text: string): void {
   try {
     const fd = openSync(tempPath, "w");
     try {
-      writeSync(fd, text, undefined, "utf8");
+      writeFileSync(fd, text, "utf8");
       fsyncSync(fd);
     } finally {
       closeSync(fd);

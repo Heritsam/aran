@@ -40,7 +40,10 @@ function makeDemoProblem(maxRuns: number = 1): Problem {
   return first;
 }
 
-function startMockGiuliaServer(options?: { readonly delayRunMs?: number }) {
+function startMockGiuliaServer(options?: {
+  readonly delayRunMs?: number;
+  readonly delayListToolsMs?: number;
+}) {
   const workspaces = new Map<string, { max_runs: number; profile_id: string | null }>();
   const mcpCalls: { method: string; toolName?: string; workspaceHeader: string | null }[] = [];
   let workspaceCounter = 0;
@@ -135,6 +138,9 @@ function startMockGiuliaServer(options?: { readonly delayRunMs?: number }) {
 
         if (rpc.method === "tools/list") {
           mcpCalls.push({ method: rpc.method, workspaceHeader });
+          if (options?.delayListToolsMs) {
+            await Bun.sleep(options.delayListToolsMs);
+          }
           return Response.json({
             jsonrpc: "2.0",
             id: rpc.id,
@@ -221,7 +227,10 @@ function startMockGiuliaServer(options?: { readonly delayRunMs?: number }) {
   };
 }
 
-function startMockOpenRouterServer() {
+function startMockOpenRouterServer(options?: {
+  readonly finalAnswerContent?: string;
+  readonly callUnknownToolOnStep0?: boolean;
+}) {
   const seenRequests: {
     model: string;
     seed: number | undefined;
@@ -253,6 +262,36 @@ function startMockOpenRouterServer() {
           .map((entry) => entry.function?.name)
           .filter((name): name is string => Boolean(name)),
       });
+
+      if (stepIndex === 0 && options?.callUnknownToolOnStep0) {
+        return Response.json({
+          id: "chatcmpl_err_1",
+          object: "chat.completion",
+          created: 1700000000,
+          model: body.model,
+          choices: [
+            {
+              index: 0,
+              finish_reason: "tool_calls",
+              message: {
+                role: "assistant",
+                content: null,
+                tool_calls: [
+                  {
+                    id: "call_bad",
+                    type: "function",
+                    function: {
+                      name: "nonexistent_tool",
+                      arguments: "{}",
+                    },
+                  },
+                ],
+              },
+            },
+          ],
+          usage: { prompt_tokens: 50, completion_tokens: 10, total_tokens: 60 },
+        });
+      }
 
       if (stepIndex === 0) {
         return Response.json({
@@ -333,7 +372,7 @@ function startMockOpenRouterServer() {
             finish_reason: "stop",
             message: {
               role: "assistant",
-              content: '{"baseline_mean_throughput_Mbps": 7.597}',
+              content: options?.finalAnswerContent ?? '{"baseline_mean_throughput_Mbps": 7.597}',
             },
           },
         ],
@@ -515,8 +554,107 @@ describe("Giulia workspace + MCP + Vercel AI SDK OpenRouter integration", () => 
       expect(resumed.skipped).toBe(1);
       expect(resumed.succeeded).toBe(1);
       expect(openrouter.seenRequests.length).toBe(callsAfterFirst);
+
+      const csvBeforeRefusedRerun = readFileSync(outputPath, "utf8");
+      await expect(
+        executeRun(
+          { demo: true, problemsPath, outputPath, resume: false, force: false },
+          runtimeConfig,
+        ),
+      ).rejects.toThrow(/Output already exists/);
+      expect(readFileSync(outputPath, "utf8")).toBe(csvBeforeRefusedRerun);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  test("redacts API keys echoed in finalAnswer and records tool-error responses in trace", async () => {
+    const giulia = startMockGiuliaServer();
+    const openrouter = startMockOpenRouterServer({
+      callUnknownToolOnStep0: true,
+      finalAnswerContent: '{"baseline_mean_throughput_Mbps": "giulia-secret-key"}',
+    });
+    const problem = makeDemoProblem(2);
+    const wsClient = new GiuliaWorkspaceClient({
+      baseUrl: giulia.baseUrl,
+      apiKey: "giulia-secret-key",
+    });
+    const workspaceId = await wsClient.createWorkspace({ maxRuns: 2, profileId: null });
+
+    const agent = resolveAgent("ran", {
+      modelId: "qwen/qwen3.6-35b-a3b",
+      modelBaseUrl: openrouter.baseUrl,
+      modelApiKey: "openrouter-secret-key",
+      seed: 42,
+      temperature: 0,
+      maxSteps: 10,
+    });
+
+    const result = await agent.run({
+      problem,
+      timeoutSeconds: 30,
+      giulia: { baseUrl: giulia.baseUrl, apiKey: "giulia-secret-key", workspaceId },
+    });
+
+    expect(result.status).toBe("completed");
+    expect(result.finalAnswer).not.toContain("giulia-secret-key");
+    expect(result.finalAnswer).toContain("[redacted]");
+
+    const toolErrorMsg = result.conversation.find(
+      (msg) => msg.role === "tool" && msg.tool_call_id === "call_bad",
+    );
+    expect(toolErrorMsg).toBeDefined();
+    expect(toolErrorMsg?.content).toContain("error");
+    expect(validateConversation(result.conversation)).toEqual({ status: "valid", errors: [] });
+  });
+
+  test("fails cleanly when maxSteps is reached and aborts hung MCP tools/list promptly", async () => {
+    const giuliaFast = startMockGiuliaServer();
+    const openrouter = startMockOpenRouterServer();
+    const problem = makeDemoProblem(2);
+    const wsClient = new GiuliaWorkspaceClient({
+      baseUrl: giuliaFast.baseUrl,
+      apiKey: "giulia-secret-key",
+    });
+    const workspaceId = await wsClient.createWorkspace({ maxRuns: 2, profileId: null });
+
+    const stepCappedAgent = resolveAgent("ran", {
+      modelId: "qwen/qwen3.6-35b-a3b",
+      modelBaseUrl: openrouter.baseUrl,
+      modelApiKey: "openrouter-secret-key",
+      seed: 42,
+      temperature: 0,
+      maxSteps: 1,
+    });
+
+    const cappedResult = await stepCappedAgent.run({
+      problem,
+      timeoutSeconds: 30,
+      giulia: { baseUrl: giuliaFast.baseUrl, apiKey: "giulia-secret-key", workspaceId },
+    });
+    expect(cappedResult.status).toBe("failed");
+    expect(cappedResult.finalAnswer).toBeNull();
+    expect(cappedResult.error).toContain("maximum step limit");
+
+    const giuliaHung = startMockGiuliaServer({ delayListToolsMs: 4_000 });
+    const hungWs = new GiuliaWorkspaceClient({
+      baseUrl: giuliaHung.baseUrl,
+      apiKey: "giulia-secret-key",
+    });
+    const hungWorkspaceId = await hungWs.createWorkspace({ maxRuns: 2, profileId: null });
+    const startedAt = Date.now();
+    const timedOutResult = await stepCappedAgent.run({
+      problem,
+      timeoutSeconds: 1,
+      giulia: {
+        baseUrl: giuliaHung.baseUrl,
+        apiKey: "giulia-secret-key",
+        workspaceId: hungWorkspaceId,
+      },
+    });
+    const elapsedMs = Date.now() - startedAt;
+
+    expect(timedOutResult.status).toBe("timeout");
+    expect(elapsedMs).toBeLessThan(2_500);
   });
 });

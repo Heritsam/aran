@@ -199,19 +199,43 @@ export function createRanAgent(context: AgentContext): RanAgent {
             };
             conversation.push(assistantMessage);
 
-            for (const toolResult of step.toolResults) {
-              conversation.push({
-                role: "tool",
-                tool_call_id: toolResult.toolCallId,
-                content: serializeValue(toolResult.output),
-              });
+            for (const part of step.content) {
+              if (part.type === "tool-result") {
+                conversation.push({
+                  role: "tool",
+                  tool_call_id: part.toolCallId,
+                  content: serializeValue(part.output),
+                });
+              } else if (part.type === "tool-error") {
+                const message =
+                  part.error instanceof Error ? part.error.message : serializeValue(part.error);
+                conversation.push({
+                  role: "tool",
+                  tool_call_id: part.toolCallId,
+                  content: JSON.stringify({ error: message }),
+                });
+              }
             }
           },
         });
 
+        const reachedStepCap =
+          result.finishReason === "tool-calls" ||
+          (result.steps.length >= context.maxSteps && result.text.trim().length === 0);
+
+        if (reachedStepCap) {
+          return {
+            status: "failed",
+            finalAnswer: null,
+            conversation: redactConversation(conversation, secrets),
+            metrics: toRunMetrics(activeSession.getBudgetState()),
+            error: `Reached maximum step limit (${context.maxSteps}) without a final answer`,
+          };
+        }
+
         return {
           status: "completed",
-          finalAnswer: result.text,
+          finalAnswer: redactString(result.text, secrets),
           conversation: redactConversation(conversation, secrets),
           metrics: toRunMetrics(activeSession.getBudgetState()),
         };

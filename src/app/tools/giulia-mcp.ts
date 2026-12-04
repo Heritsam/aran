@@ -10,6 +10,7 @@ import {
 import type { WorkspaceId } from "../../competition/workspace.js";
 
 const SIMULATION_TOOL_NAME = "run_simulation";
+const MCP_CLOSE_TIMEOUT_MS = 5_000;
 
 export interface PendingToolCall {
   readonly id: string;
@@ -19,7 +20,6 @@ export interface PendingToolCall {
 
 export interface GiuliaMcpSession {
   readonly tools: ToolSet;
-  readonly allToolNames: readonly string[];
   readonly nonSimulationToolNames: readonly string[];
   getBudgetState(): BudgetState;
   addTokenUsage(usage: { readonly inputTokens: number; readonly outputTokens: number }): void;
@@ -133,8 +133,27 @@ export async function openGiuliaMcpSession(options: {
   let budgetState = createBudgetState(options.simulationLimit);
   let pendingCalls: PendingToolCall[] = [];
 
+  const closeWithDeadline = async (): Promise<void> => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([
+        client.close().catch(() => {}),
+        new Promise<void>((resolve) => {
+          timer = setTimeout(resolve, MCP_CLOSE_TIMEOUT_MS);
+        }),
+      ]);
+    } finally {
+      if (timer !== undefined) {
+        clearTimeout(timer);
+      }
+    }
+  };
+
   try {
-    const discovered = await client.tools();
+    const definitions = await client.listTools(
+      options.abortSignal ? { options: { signal: options.abortSignal } } : undefined,
+    );
+    const discovered = client.toolsFromDefinitions(definitions);
     const wrapped: ToolSet = {};
     const allToolNames: string[] = [];
 
@@ -157,7 +176,6 @@ export async function openGiuliaMcpSession(options: {
 
     return {
       tools: wrapped,
-      allToolNames,
       nonSimulationToolNames,
       getBudgetState: () => budgetState,
       addTokenUsage: (usage) => {
@@ -171,12 +189,10 @@ export async function openGiuliaMcpSession(options: {
       clearPendingCalls: () => {
         pendingCalls = [];
       },
-      close: async () => {
-        await client.close();
-      },
+      close: closeWithDeadline,
     };
   } catch (error) {
-    await client.close().catch(() => {});
+    await closeWithDeadline();
     throw error;
   }
 }

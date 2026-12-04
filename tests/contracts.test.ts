@@ -18,6 +18,14 @@ const PURE_MODULES = [
   "src/app/evals/demo-scorer.ts",
 ] as const;
 
+const UPSTREAM_PROBLEMS = resolve("data/upstream/problems.json");
+const UPSTREAM_DEMO = resolve("data/upstream/demo_problem.json");
+const UPSTREAM_SAMPLE_CSV = resolve("data/upstream/sample_submission.csv");
+const UPSTREAM_TRACE_CONTRACT = resolve("data/upstream/trace_contract.py");
+const HAS_UPSTREAM_DATA =
+  existsSync(UPSTREAM_PROBLEMS) && existsSync(UPSTREAM_DEMO) && existsSync(UPSTREAM_SAMPLE_CSV);
+const HAS_UPSTREAM_CONTRACT = existsSync(UPSTREAM_DEMO) && existsSync(UPSTREAM_TRACE_CONTRACT);
+
 describe("executable architecture contracts", () => {
   test("pure competition and eval modules have zero network or AI SDK imports", () => {
     const forbidden = [
@@ -35,95 +43,88 @@ describe("executable architecture contracts", () => {
     }
   });
 
-  test("upstream competition dataset and sample_submission.csv match exact row order", () => {
-    const problemsPath = resolve("data/upstream/problems.json");
-    const demoPath = resolve("data/upstream/demo_problem.json");
-    const sampleCsvPath = resolve("data/upstream/sample_submission.csv");
-    if (!existsSync(problemsPath) || !existsSync(demoPath) || !existsSync(sampleCsvPath)) {
-      return;
-    }
+  test.skipIf(!HAS_UPSTREAM_DATA)(
+    "upstream competition dataset and sample_submission.csv match exact row order",
+    () => {
+      const challengeProblems = loadProblems(UPSTREAM_PROBLEMS, { demo: false });
+      expect(challengeProblems).toHaveLength(20);
 
-    const challengeProblems = loadProblems(problemsPath, { demo: false });
-    expect(challengeProblems).toHaveLength(20);
+      const demoProblems = loadProblems(UPSTREAM_DEMO, { demo: true });
+      expect(demoProblems).toHaveLength(1);
 
-    const demoProblems = loadProblems(demoPath, { demo: true });
-    expect(demoProblems).toHaveLength(1);
+      const sampleRows = parseSubmissionCsv(readFileSync(UPSTREAM_SAMPLE_CSV, "utf8"));
+      const expectedIds = expectedRowIds(challengeProblems);
+      expect(Object.keys(sampleRows)).toEqual([...expectedIds]);
+      expect(expectedIds).toHaveLength(144);
+    },
+  );
 
-    const sampleRows = parseSubmissionCsv(readFileSync(sampleCsvPath, "utf8"));
-    const expectedIds = expectedRowIds(challengeProblems);
-    expect(Object.keys(sampleRows)).toEqual([...expectedIds]);
-    expect(expectedIds).toHaveLength(144);
-  });
+  test.skipIf(!HAS_UPSTREAM_CONTRACT)(
+    "generated demo CSV passes upstream trace_contract.py parity check",
+    () => {
+      const demoProblems = loadProblems(UPSTREAM_DEMO, { demo: true });
+      const demo = demoProblems[0];
+      if (!demo) {
+        throw new Error("Expected demo problem");
+      }
 
-  test("generated demo CSV passes upstream trace_contract.py parity check", () => {
-    const demoPath = resolve("data/upstream/demo_problem.json");
-    const traceContractPath = resolve("data/upstream/trace_contract.py");
-    if (!existsSync(demoPath) || !existsSync(traceContractPath)) {
-      return;
-    }
-
-    const demoProblems = loadProblems(demoPath, { demo: true });
-    const demo = demoProblems[0];
-    if (!demo) {
-      throw new Error("Expected demo problem");
-    }
-
-    const { rows } = buildSubmissionRows(
-      [
-        {
-          id: demo.id,
-          agentStatus: "completed",
-          finalAnswer: JSON.stringify(DEMO_REFERENCE_ANSWER),
-          trace: {
+      const { rows } = buildSubmissionRows(
+        [
+          {
             id: demo.id,
-            conversation: [
-              { role: "system", content: "You are a RAN agent." },
-              { role: "user", content: demo.question },
-              {
-                role: "assistant",
-                content: null,
-                tool_calls: [
-                  {
-                    id: "call_1",
-                    type: "function",
-                    function: {
-                      name: "run_simulation",
-                      arguments: '{"sim_id":"sim_1"}',
+            agentStatus: "completed",
+            finalAnswer: JSON.stringify(DEMO_REFERENCE_ANSWER),
+            trace: {
+              id: demo.id,
+              conversation: [
+                { role: "system", content: "You are a RAN agent." },
+                { role: "user", content: demo.question },
+                {
+                  role: "assistant",
+                  content: null,
+                  tool_calls: [
+                    {
+                      id: "call_1",
+                      type: "function",
+                      function: {
+                        name: "run_simulation",
+                        arguments: '{"sim_id":"sim_1"}',
+                      },
                     },
-                  },
-                ],
-              },
-              { role: "tool", tool_call_id: "call_1", content: '{"status":"completed"}' },
-              { role: "assistant", content: JSON.stringify(DEMO_REFERENCE_ANSWER) },
-            ],
+                  ],
+                },
+                { role: "tool", tool_call_id: "call_1", content: '{"status":"completed"}' },
+                { role: "assistant", content: JSON.stringify(DEMO_REFERENCE_ANSWER) },
+              ],
+            },
           },
-        },
-      ],
-      demoProblems,
-    );
+        ],
+        demoProblems,
+      );
 
-    const dir = mkdtempSync(join(tmpdir(), "aran-parity-"));
-    try {
-      const csvPath = join(dir, "demo_submission.csv");
-      const jsonlPath = join(dir, "demo_submission_run", "conversations.jsonl");
-      saveRunArtifacts({
-        outputCsvPath: csvPath,
-        conversationsPath: jsonlPath,
-        problems: demoProblems,
-        rows,
-      });
+      const dir = mkdtempSync(join(tmpdir(), "aran-parity-"));
+      try {
+        const csvPath = join(dir, "demo_submission.csv");
+        const jsonlPath = join(dir, "demo_submission_run", "conversations.jsonl");
+        saveRunArtifacts({
+          outputCsvPath: csvPath,
+          conversationsPath: jsonlPath,
+          problems: demoProblems,
+          rows,
+        });
 
-      const proc = Bun.spawnSync(["python3", traceContractPath, csvPath, "--demo"], {
-        stdout: "pipe",
-        stderr: "pipe",
-      });
-      expect(proc.exitCode).toBe(0);
-      const parsed = JSON.parse(new TextDecoder().decode(proc.stdout)) as {
-        DEMO_trace?: { status?: string };
-      };
-      expect(parsed.DEMO_trace?.status).toBe("valid");
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
+        const proc = Bun.spawnSync(["python3", UPSTREAM_TRACE_CONTRACT, csvPath, "--demo"], {
+          stdout: "pipe",
+          stderr: "pipe",
+        });
+        expect(proc.exitCode).toBe(0);
+        const parsed = JSON.parse(new TextDecoder().decode(proc.stdout)) as {
+          DEMO_trace?: { status?: string };
+        };
+        expect(parsed.DEMO_trace?.status).toBe("valid");
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  );
 });

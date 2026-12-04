@@ -63,6 +63,7 @@ export interface RunSummary {
   readonly skipped: number;
   readonly succeeded: number;
   readonly failed: number;
+  readonly interrupted: boolean;
 }
 
 function runDirectoryForCsv(outputCsvPath: string): string {
@@ -222,6 +223,8 @@ export async function executeRun(
   let selectedProblems: readonly Problem[];
   let rows: Record<string, string>;
 
+  const agentNames = new Set(listAgentNames());
+
   if (options.resume) {
     if (!existsSync(runJsonPath) || !existsSync(outputCsvPath)) {
       throw new Error(
@@ -229,6 +232,11 @@ export async function executeRun(
       );
     }
     metadata = RunMetadataSchema.parse(JSON.parse(readFileSync(runJsonPath, "utf8")));
+    if (!agentNames.has(metadata.agent)) {
+      throw new Error(
+        `Unknown agent "${metadata.agent}" in ${runJsonPath}. Available agents: ${listAgentNames().join(", ")}`,
+      );
+    }
     if (!existsSync(metadata.problemsPath)) {
       throw new Error(`Dataset file missing: ${metadata.problemsPath}`);
     }
@@ -240,6 +248,17 @@ export async function executeRun(
     selectedProblems = selectProblems(allProblems, metadata.selection);
     rows = readRunCsv(outputCsvPath, allProblems);
   } else {
+    if (existsSync(outputCsvPath) || existsSync(runDir)) {
+      throw new Error(
+        `Output already exists (${outputCsvPath} or ${runDir}). Pass --resume to continue it or choose a new --output path.`,
+      );
+    }
+    const requestedAgent = options.agentName ?? "ran";
+    if (!agentNames.has(requestedAgent)) {
+      throw new Error(
+        `Unknown agent "${requestedAgent}". Available agents: ${listAgentNames().join(", ")}`,
+      );
+    }
     const resolvedDataset = resolve(
       options.problemsPath ?? (options.demo ? DEFAULT_DEMO_PROBLEMS : DEFAULT_CHALLENGE_PROBLEMS),
     );
@@ -256,7 +275,7 @@ export async function executeRun(
       problemsPath: resolvedDataset,
       datasetSha256: datasetFingerprint(resolvedDataset),
       selection: selectedProblems.map((problem) => problem.submission_id),
-      agent: options.agentName ?? "ran",
+      agent: requestedAgent,
       modelId: options.modelId ?? runtimeConfig.modelId,
       modelBaseUrl: options.modelBaseUrl ?? runtimeConfig.modelBaseUrl,
       timeoutSeconds: options.timeoutSeconds ?? DEFAULT_TIMEOUT_SECONDS,
@@ -267,26 +286,35 @@ export async function executeRun(
     };
 
     rows = emptyRowsForProblems(allProblems);
-    atomicWriteFile(runJsonPath, `${JSON.stringify(metadata, null, 2)}\n`);
-    saveRunArtifacts({ outputCsvPath, conversationsPath, problems: allProblems, rows });
   }
+
+  const pendingProblems = options.resume
+    ? selectedProblems.filter((problem) => !evaluateSavedTask(problem, rows).complete)
+    : selectedProblems;
 
   const workspaceClient = new GiuliaWorkspaceClient({
     baseUrl: runtimeConfig.giuliaBaseUrl,
     apiKey: runtimeConfig.giuliaApiKey,
   });
 
-  const quota = await workspaceClient.fetchQuota();
-  if (quota?.simulation_quota) {
-    const { used, limit, remaining, unit, day } = quota.simulation_quota;
-    console.log(
-      `Giulia quota (${day ?? "UTC"}): used=${used ?? "?"} remaining=${remaining ?? "unlimited"} limit=${limit ?? "unlimited"} ${unit ?? "steps"}`,
-    );
+  if (pendingProblems.length > 0) {
+    const quota = await workspaceClient.fetchQuota();
+    if (quota?.simulation_quota) {
+      const { used, limit, remaining, unit, day } = quota.simulation_quota;
+      console.log(
+        `Giulia quota (${day ?? "UTC"}): used=${used ?? "?"} remaining=${remaining ?? "unlimited"} limit=${limit ?? "unlimited"} ${unit ?? "steps"}`,
+      );
+    }
+
+    const deletedStale = await workspaceClient.prepare({ force: options.force });
+    if (deletedStale > 0) {
+      console.log(`Closed ${deletedStale} existing Giulia workspace(s).`);
+    }
   }
 
-  const deletedStale = await workspaceClient.prepare({ force: options.force });
-  if (deletedStale > 0) {
-    console.log(`Closed ${deletedStale} existing Giulia workspace(s).`);
+  if (!options.resume) {
+    atomicWriteFile(runJsonPath, `${JSON.stringify(metadata, null, 2)}\n`);
+    saveRunArtifacts({ outputCsvPath, conversationsPath, problems: allProblems, rows });
   }
 
   const abortController = new AbortController();
@@ -388,7 +416,12 @@ export async function executeRun(
           )}\n`,
         );
       } finally {
-        await workspaceClient.deleteWorkspace(workspaceId);
+        const deleted = await workspaceClient.deleteWorkspace(workspaceId);
+        if (!deleted) {
+          console.error(
+            `[${problem.submission_id}] warning: failed to delete Giulia workspace ${workspaceId}`,
+          );
+        }
       }
 
       const { rows: updatedProblemRows, diagnostics } = buildSubmissionRows([outcome], [problem]);
@@ -405,7 +438,8 @@ export async function executeRun(
         console.log(`[${problem.submission_id}] ${diag?.status ?? "answered"} (${metricsSummary})`);
       } else {
         failed += 1;
-        const reason = diag?.error ?? postCheck.validation.errors.join("; ") ?? "incomplete";
+        const validationText = postCheck.validation.errors.join("; ");
+        const reason = diag?.error || validationText || "incomplete";
         console.error(`[${problem.submission_id}] FAILED (${metricsSummary}): ${reason}`);
       }
     }
@@ -413,6 +447,8 @@ export async function executeRun(
     process.off("SIGINT", onSigInt);
     externalSignal?.removeEventListener("abort", onExternalAbort);
   }
+
+  const interrupted = abortController.signal.aborted;
 
   if (metadata.demo) {
     const score = scoreDemoSubmissionRows(rows);
@@ -422,7 +458,7 @@ export async function executeRun(
   }
 
   console.log(
-    `Saved ${outputCsvPath} (executed=${executed}, skipped=${skipped}, succeeded=${succeeded}, failed=${failed})`,
+    `Saved ${outputCsvPath} (executed=${executed}, skipped=${skipped}, succeeded=${succeeded}, failed=${failed}${interrupted ? ", interrupted=true" : ""})`,
   );
 
   return {
@@ -432,6 +468,7 @@ export async function executeRun(
     skipped,
     succeeded,
     failed,
+    interrupted,
   };
 }
 
@@ -443,7 +480,7 @@ if (import.meta.main) {
       process.exit(0);
     }
     const summary = await executeRun(parsed);
-    process.exit(summary.failed === 0 ? 0 : 1);
+    process.exit(summary.failed === 0 && !summary.interrupted ? 0 : 1);
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));
     process.exit(1);

@@ -1,33 +1,33 @@
 {
-    "name": "aran",
-    "version": "0.1.0",
-    "private": true,
-    "description": "TypeScript agent for the Zindi AI Agents for RAN Challenge using Vercel AI SDK, Giulia MCP, OpenRouter, and Bun",
-    "type": "module",
-    "scripts": {
-        "demo": "bun src/run.ts --demo",
-        "solve": "bun src/run.ts",
-        "quota": "bun src/inspect.ts quota",
-        "validate": "bun src/inspect.ts validate",
-        "inspect": "bun src/inspect.ts",
-        "sync": "bun src/sync.ts",
-        "typecheck": "tsc --noEmit",
-        "lint": "oxlint",
-        "format": "oxfmt",
-        "format:check": "oxfmt --check",
-        "test": "bun test",
-        "check": "bun run typecheck && bun run lint && bun run format:check && bun test"
-    },
-    "dependencies": {
-        "@ai-sdk/mcp": "^2.0.110",
-        "@openrouter/ai-sdk-provider": "^3.1.0",
-        "ai": "^7.1.0",
-        "zod": "^4.6.7"
-    },
-    "devDependencies": {
-        "@types/bun": "^1.3.10",
-        "oxfmt": "^0.81.0",
-        "oxlint": "^1.96.0",
-        "typescript": "^7.0.2"
-    }
+  "name": "aran",
+  "version": "0.1.0",
+  "private": true,
+  "description": "TypeScript agent for the Zindi AI Agents for RAN Challenge using Vercel AI SDK, Giulia MCP, OpenRouter, and Bun",
+  "type": "module",
+  "scripts": {
+    "demo": "bun src/run.ts --demo",
+    "solve": "bun src/run.ts",
+    "quota": "bun src/inspect.ts quota",
+    "validate": "bun src/inspect.ts validate",
+    "inspect": "bun src/inspect.ts",
+    "sync": "bun src/sync.ts",
+    "typecheck": "tsc --noEmit",
+    "lint": "oxlint",
+    "format": "oxfmt",
+    "format:check": "oxfmt --check",
+    "test": "bun test",
+    "check": "bun run typecheck && bun run lint && bun run format:check && bun test"
+  },
+  "dependencies": {
+    "@ai-sdk/mcp": "^2.0.110",
+    "@openrouter/ai-sdk-provider": "^3.1.0",
+    "ai": "^7.1.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.3.10",
+    "oxfmt": "^0.81.0",
+    "oxlint": "^1.96.0",
+    "typescript": "^7.0.2"
+  }
 }
